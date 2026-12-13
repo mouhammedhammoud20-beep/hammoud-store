@@ -4,7 +4,7 @@ Pages.partners = {
     const { esc, money, icon, fdate } = UI; if (params.type) this.type = params.type;
     if (this.type === 'supplier' && !S.can('purchases')) this.type = 'customer';
     const isC = this.type === 'customer';
-    const rows = DB.all(`SELECT p.*, (SELECT MAX(date) FROM ${isC ? 'sales WHERE customer_id' : 'purchases WHERE supplier_id'}=p.id) last, (SELECT COALESCE(SUM(total),0) FROM ${isC ? "sales WHERE status='posted' AND customer_id" : 'purchases WHERE supplier_id'}=p.id) volume FROM partners p WHERE type=? AND active=1 ORDER BY name`, [this.type])
+    const rows = DB.all(`SELECT p.*, (SELECT MAX(date) FROM ${isC ? 'sales WHERE customer_id' : 'purchases WHERE supplier_id'}=p.id) last, (SELECT COALESCE(SUM(total),0) FROM ${isC ? "sales WHERE status='posted' AND customer_id" : "purchases WHERE status='posted' AND supplier_id"}=p.id) volume FROM partners p WHERE type=? AND active=1 ORDER BY name`, [this.type])
       .map(p => ({ ...p, balance: S.partnerBalance(p.id) }));
     el.innerHTML = `<div class="page-head"><div><h1>Customers &amp; Suppliers</h1><p>Contact details, account balances and statements.</p></div>
       <div class="actions"><button class="btn" id="xls">${icon('download')} Export</button><button class="btn primary" id="new">${icon('plus')} New ${isC ? 'customer' : 'supplier'}</button></div></div>
@@ -30,7 +30,7 @@ Pages.partners = {
     const p = DB.one('SELECT * FROM partners WHERE id=?', [id]); const isC = p.type === 'customer'; const lines = [];
     if (p.opening_balance) lines.push({ date: '', ref: 'Opening balance', debit: p.opening_balance, credit: 0 });
     if (isC) { DB.all("SELECT * FROM sales WHERE customer_id=? AND status='posted'", [id]).forEach(s => { lines.push({ date: s.date, ref: s.number + ' · invoice', debit: s.total, credit: 0 }); if (s.paid) lines.push({ date: s.date, ref: s.number + ' · paid at sale', debit: 0, credit: s.paid }); }); }
-    else { DB.all('SELECT * FROM purchases WHERE supplier_id=?', [id]).forEach(s => { lines.push({ date: s.date, ref: s.number + ' · goods received', debit: s.total, credit: 0 }); if (s.paid) lines.push({ date: s.date, ref: s.number + ' · paid on delivery', debit: 0, credit: s.paid }); }); }
+    else { DB.all("SELECT * FROM purchases WHERE supplier_id=? AND status='posted'", [id]).forEach(s => { lines.push({ date: s.date, ref: s.number + ' · goods received', debit: s.total, credit: 0 }); if (s.paid) lines.push({ date: s.date, ref: s.number + ' · paid on delivery', debit: 0, credit: s.paid }); }); }
     DB.all("SELECT * FROM cash_entries WHERE partner_id=? AND category IN ('Customer payment','Supplier payment')", [id]).forEach(c => lines.push({ date: c.date, ref: 'Payment' + (c.note ? ' · ' + c.note : ''), debit: 0, credit: c.amount }));
     lines.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); let bal = 0; lines.forEach(l => { bal += l.debit - l.credit; l.bal = bal; });
     return { p, lines, isC };

@@ -2,12 +2,12 @@ Pages.purchases = {
   render(el, params) {
     const { esc, money, fdate, icon } = UI;
     const rows = DB.all('SELECT pu.*, p.name supplier, (SELECT COUNT(*) FROM purchase_items WHERE purchase_id=pu.id) lines FROM purchases pu LEFT JOIN partners p ON p.id=pu.supplier_id ORDER BY date DESC, number DESC LIMIT 500');
-    const m = DB.one("SELECT COALESCE(SUM(total),0) t, COUNT(*) n FROM purchases WHERE date>=?", [S.today().slice(0, 8) + '01']);
+    const m = DB.one("SELECT COALESCE(SUM(total),0) t, COUNT(*) n FROM purchases WHERE status='posted' AND date>=?", [S.today().slice(0, 8) + '01']);
     el.innerHTML = `<div class="page-head"><div><h1>Purchases</h1><p>Receive goods from suppliers. Stock and average cost update automatically.</p></div>
       <div class="actions"><button class="btn" id="xls">${icon('download')} Export</button><button class="btn primary" id="new">${icon('plus')} Receive stock</button></div></div>
       <div class="tiles"><div class="tile"><div class="t-label">Purchased this month</div><div class="t-value">${money(m.t)}</div><div class="t-sub">${m.n} purchase orders</div></div><div class="tile"><div class="t-label">Owed to suppliers</div><div class="t-value">${money(S.payables())}</div><div class="t-sub"><a href="#/partners?type=supplier">Pay suppliers →</a></div></div></div>
       <div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Number</th><th>Date</th><th>Supplier</th><th class="num">Lines</th><th class="num">Total</th><th class="num">Paid</th><th>Status</th></tr></thead><tbody>
-      ${rows.map(r => `<tr class="click" data-id="${r.id}"><td><b>${esc(r.number)}</b></td><td>${fdate(r.date)}</td><td>${esc(r.supplier)}</td><td class="num">${r.lines}</td><td class="num">${money(r.total)}</td><td class="num">${money(r.paid)}</td><td>${r.total - r.paid > 0.005 ? UI.badge('On credit ' + money(r.total - r.paid), 'warn') : UI.badge('Paid', 'good')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No purchases yet.</td></tr>'}</tbody></table></div></div>`;
+      ${rows.map(r => `<tr class="click" data-id="${r.id}"><td><b>${esc(r.number)}</b></td><td>${fdate(r.date)}</td><td>${esc(r.supplier)}</td><td class="num">${r.lines}</td><td class="num">${money(r.total)}</td><td class="num">${money(r.paid)}</td><td>${r.status === 'cancelled' ? UI.badge('Cancelled', 'neutral') : r.total - r.paid > 0.005 ? UI.badge('On credit ' + money(r.total - r.paid), 'warn') : UI.badge('Paid', 'good')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No purchases yet.</td></tr>'}</tbody></table></div></div>`;
     el.querySelector('#new').onclick = () => this.create();
     el.querySelector('tbody').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) this.view(tr.dataset.id); });
     el.querySelector('#xls').onclick = () => UI.exportExcel('Purchases_' + S.today(), [{ name: 'Purchases', rows: [['Number', 'Date', 'Supplier', 'Total', 'Paid', 'Balance'], ...rows.map(r => [r.number, r.date, r.supplier, r.total, r.paid, S.r2(r.total - r.paid)])] }]);
@@ -20,8 +20,10 @@ Pages.purchases = {
       <div class="meta"><div class="box"><div class="muted" style="font-size:11px">SUPPLIER</div><b>${esc(p.supplier)}</b></div></div>
       <table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit cost</th><th class="num">Amount</th></tr></thead><tbody>${items.map(i => `<tr><td>${esc(i.name)}</td><td class="num">${qty(i.qty)}</td><td class="num">${money(i.cost)}</td><td class="num">${money(i.qty * i.cost)}</td></tr>`).join('')}</tbody></table>
       <table class="tot"><tr class="g"><td>Total</td><td class="num">${money(p.total)}</td></tr><tr><td>Paid</td><td class="num">${money(p.paid)}</td></tr><tr><td>Balance</td><td class="num">${money(p.total - p.paid)}</td></tr></table></div>`, p.number);
-    UI.modal({ title: p.number + ' · ' + p.supplier, wide: true, body: `<iframe sandbox="" style="width:100%;height:55vh;border:1px solid var(--border);border-radius:8px"></iframe>`, onMount: ov => ov.querySelector('iframe').srcdoc = html,
-      actions: [{ label: 'Print', onClick: () => { UI.printHtml(html); return false; } }, { label: 'Save PDF', cls: 'primary', onClick: () => { UI.savePdf(p.number, html); return false; } }] });
+    const actions = [{ label: 'Print', onClick: () => { UI.printHtml(html); return false; } }, { label: 'Save PDF', cls: 'primary', onClick: () => { UI.savePdf(p.number, html); return false; } }];
+    if (p.status === 'posted' && S.can('purchases')) actions.unshift({ label: 'Cancel purchase', cls: 'danger', onClick: async (ov, close) => { close(); if (await UI.confirmBox('Cancel this purchase?', 'The quantities will be taken back out of stock, the average cost goes back to what it was, and any amount paid is returned to the cash book. Then enter the purchase again with the right numbers. This cannot be undone.', 'Cancel purchase', true)) { try { S.cancelPurchase(id); UI.toast('Purchase cancelled', 'ok'); } catch (e) { UI.toast(e.message, 'err'); } App.route(); } return false; } });
+    UI.modal({ title: p.number + ' · ' + p.supplier + (p.status === 'cancelled' ? ' · Cancelled' : ''), wide: true, body: `<iframe sandbox="" style="width:100%;height:55vh;border:1px solid var(--border);border-radius:8px"></iframe>`, onMount: ov => ov.querySelector('iframe').srcdoc = html,
+      actions });
   },
   create() {
     const { esc, money } = UI; const sups = DB.all("SELECT id,name FROM partners WHERE type='supplier' AND active=1 ORDER BY name");

@@ -216,6 +216,26 @@ window.S = (function () {
     return pid;
   }
 
+  function cancelPurchase(id) {
+    const pu = DB.one('SELECT * FROM purchases WHERE id=?', [id]);
+    if (!pu || pu.status !== 'posted') throw new Error('Purchase already cancelled.');
+    DB.tx(() => {
+      for (const i of DB.all('SELECT * FROM purchase_items WHERE purchase_id=?', [id])) {
+        const p = DB.one('SELECT * FROM products WHERE id=?', [i.product_id]);
+        if (p) {
+          // undo the weighted average this purchase made
+          const restQ = p.qty - i.qty;
+          const cost = restQ > 0 ? Math.max((p.qty * p.cost - i.qty * i.cost) / restQ, 0) : p.cost;
+          DB.run('UPDATE products SET qty=qty-?, cost=?, updated_at=? WHERE id=?', [i.qty, cost, new Date().toISOString(), p.id]);
+        }
+        DB.insert('stock_moves', { date: today(), product_id: i.product_id, qty: -i.qty, type: 'purchase_cancel', ref_id: id, ref_number: pu.number, unit_cost: i.cost, note: 'Purchase cancelled', user_id: currentUser && currentUser.id });
+      }
+      if (pu.paid > 0) DB.insert('cash_entries', { date: today(), direction: 'in', amount: pu.paid, account: 'cash', category: 'Purchase cancelled', partner_id: pu.supplier_id, ref_id: id, ref_number: pu.number, note: 'Money back for cancelled ' + pu.number, user_id: currentUser && currentUser.id });
+      DB.run("UPDATE purchases SET status='cancelled', updated_at=? WHERE id=?", [new Date().toISOString(), id]);
+    });
+    audit('purchase.cancel', pu.number);
+  }
+
   /* ---------- cash ---------- */
   const EXPENSE_CATS = ['Rent', 'Salaries', 'Electricity', 'Generator', 'Transport & Fuel', 'Maintenance', 'Telecom & Internet', 'Taxes & Fees', 'Other expense'];
   const INCOME_CATS = ['Other income'];
@@ -349,6 +369,6 @@ window.S = (function () {
 
   return { DEFAULTS, r2, today, hashPassword, ROLES, can, login, logout, createUser, setPassword, audit, get user() { return currentUser; }, set user(u) { currentUser = u; },
     setting, setSetting, customFields, setCustomFields, dims, supplierId, vatOn, vatPayable, DEFAULTS, nextNumber, categoryId, saveProduct, adjustStock, savePartner, partnerBalance, walkInId,
-    createSale, cancelSale, saleDetail, createPurchase, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
+    createSale, cancelSale, saleDetail, createPurchase, cancelPurchase, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
     pnl, receivables, payables, customerCredits, supplierAdvances, inventoryValue, localDate, balanceSheet, monthly, forecast, makeBackup, restoreBackup };
 })();
