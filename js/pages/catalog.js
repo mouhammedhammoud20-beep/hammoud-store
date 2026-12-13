@@ -1,0 +1,163 @@
+/* Product catalog: a designed, print-ready A4 PDF built from the inventory (cover, contents, category sections, back cover). */
+window.Catalog = (() => {
+  const { esc } = UI;
+  const COLORS = { white: '#F7F7F5', black: '#1B1B1B', silver: '#C9CDD2', 'mat silver': '#B9BEC4', grey: '#8A9097', gray: '#8A9097', anthracite: '#3A3F44', gold: '#C9A13B', champagne: '#D8C39A', bronze: '#8C6239', brown: '#6B4A2E', wood: '#9C6B3F', inox: '#B7BCC1', chrome: '#D9DDE1', red: '#C0392B', blue: '#1679B4', green: '#2E8B57', ivory: '#EFE8D6', beige: '#D9C7A7',
+    'أبيض': '#F7F7F5', 'أسود': '#1B1B1B', 'فضي': '#C9CDD2', 'ذهبي': '#C9A13B', 'برونز': '#8C6239', 'بني': '#6B4A2E', 'رمادي': '#8A9097' };
+  const swatch = c => { if (!c) return ''; const k = String(c).toLowerCase().trim(); const hex = COLORS[k] || Object.entries(COLORS).find(([n]) => k.includes(n))?.[1]; return hex ? `<i class="sw" style="background:${hex}"></i>` : ''; };
+  const tr = s => I18N.tr(s);
+
+  function products(o) {
+    const where = ['p.active=1']; const args = [];
+    if (o.cats.length) { where.push(`COALESCE(p.category_id,'') IN (${o.cats.map(() => '?').join(',')})`); args.push(...o.cats); }
+    if (o.inStock) where.push('p.qty>0');
+    return DB.all(`SELECT p.*, COALESCE(c.name,'') category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where.join(' AND ')} ORDER BY category='', category, p.name`, args);
+  }
+
+  function card(p, o, ar) {
+    const n1 = ar && p.name_ar ? p.name_ar : p.name, n2 = ar ? (p.name_ar ? p.name : '') : (p.name_ar || '');
+    const facts = [p.color ? `${swatch(p.color)}${esc(p.color)}` : '', S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : '', p.weight ? esc(p.weight) + ' kg' : ''].filter(Boolean);
+    let attrs = {}; try { attrs = JSON.parse(p.attrs || '{}'); } catch (_) { }
+    S.customFields().forEach(f => { if (attrs[f.key] != null && attrs[f.key] !== '') facts.push(`${esc(f.label)}: ${esc(attrs[f.key])}`); });
+    const price = [];
+    if ((o.price === 'retail' || o.price === 'both') && p.price > 0) price.push(`<b>${UI.money(p.price)}</b><small>/ ${esc(tr(p.unit || 'pcs'))}</small>`);
+    if ((o.price === 'wholesale' || o.price === 'both') && p.wholesale_price > 0) price.push(`<span class="ws">${o.price === 'both' ? `<em>Wholesale</em> ` : ''}${UI.money(p.wholesale_price)}</span>`);
+    return `<div class="card"><div class="ph">${p.image ? `<img src="${esc(UI.imgSrc(p.image))}" alt="">` : `<img class="ghost" src="${BRAND.mark}" alt="">`}
+      ${o.stockBadge ? (p.qty > 0 ? '<span class="tag ok">In stock</span>' : '<span class="tag">On order</span>') : ''}</div>
+      <div class="cb"><div class="code">${esc(p.sku || '')}</div><div class="n1">${esc(n1)}</div>${n2 ? `<div class="n2" dir="auto">${esc(n2)}</div>` : ''}
+      <div class="facts">${facts.map(f => `<span>${f}</span>`).join('')}</div>
+      ${price.length ? `<div class="price">${price.join('')}</div>` : ''}</div></div>`;
+  }
+
+  function build(o) {
+    const ar = I18N.lang === 'ar';
+    const list = products(o);
+    const per = o.size === 'large' ? 4 : 9;
+    const groups = []; list.forEach(p => { const g = groups[groups.length - 1]; const name = p.category || tr('Other products'); if (g && g.name === name) g.items.push(p); else groups.push({ name, items: [p] }); });
+    const st = k => esc(S.setting(k)); const year = new Date().getFullYear();
+    const logoW = S.setting('logo') || BRAND.stackedWhite, logoH = S.setting('logo') || BRAND.horizontal;
+    const pages = []; let pageNo = 1 + (o.contents ? 1 : 0);
+    const toc = [];
+    groups.forEach((g, gi) => {
+      for (let i = 0; i < g.items.length; i += per) {
+        pageNo++;
+        if (i === 0) toc.push({ name: g.name, count: g.items.length, page: pageNo, n: gi + 1 });
+        const first = i === 0;
+        pages.push(`<section class="page inner"><header><img src="${logoH}" alt=""><div class="crumb"><span class="num">${String(gi + 1).padStart(2, '0')}</span>${esc(g.name)}</div></header>
+          ${first ? `<div class="sect"><div class="big">${String(gi + 1).padStart(2, '0')}</div><div><h2>${esc(g.name)}</h2><p>${g.items.length} ${tr('products')}</p></div></div>` : ''}
+          <div class="grid ${o.size === 'large' ? 'g2' : 'g3'} ${first ? 'short' : ''}">${g.items.slice(i, i + per).map(p => card(p, o, ar)).join('')}</div>
+          <footer><span>${st('store_name')} · <bdi dir="ltr">${st('store_phone')}</bdi></span><span>${tr('Catalog')} ${year}</span><span class="pg">${pageNo}</span></footer></section>`);
+      }
+    });
+    const cover = `<section class="page cover"><div class="bricks"></div><div class="cv-top"><span>${tr('Product Catalog')}</span><span>${year}</span></div>
+      <div class="cv-mid"><img src="${logoW}" alt=""><div class="cv-line"></div><h1>${esc(o.title || tr('Product Catalog'))}</h1><p>${st('store_tagline')}</p></div>
+      <div class="cv-bot"><div><b>${list.length}</b> ${tr('products')}</div><div><b>${groups.length}</b> ${tr('categories')}</div><div class="cv-ct"><bdi dir="ltr">${st('store_phone')}</bdi><br>${st('store_address')}</div></div></section>`;
+    const contents = o.contents ? `<section class="page inner"><header><img src="${logoH}" alt=""><div class="crumb">${tr('Contents')}</div></header>
+      <div class="toc-h"><h2>${tr('Contents')}</h2><p>${esc(o.title || tr('Product Catalog'))} · ${year}</p></div>
+      <ol class="toc">${toc.map(t => `<li><span class="tn">${String(t.n).padStart(2, '0')}</span><span class="tt">${esc(t.name)}<small>${t.count} ${tr('products')}</small></span><span class="dots"></span><span class="tp">${t.page}</span></li>`).join('')}</ol>
+      <footer><span>${st('store_name')} · <bdi dir="ltr">${st('store_phone')}</bdi></span><span>${tr('Catalog')} ${year}</span><span class="pg">2</span></footer></section>` : '';
+    const back = `<section class="page back"><div class="bricks"></div><div class="bk"><img src="${logoW}" alt=""><h2>${tr('Visit us or get in touch')}</h2>
+      <div class="bk-rows"><div><small>${tr('Phone / WhatsApp')}</small><b dir="ltr"><bdi dir="ltr">${st('store_phone')}</bdi></b></div><div><small>${tr('Address')}</small><b>${st('store_address')}</b></div></div>
+      <p class="fine">${o.price !== 'none' ? tr('Prices in USD, subject to change without notice.') + ' ' : ''}${tr('Colours may vary slightly from the photos.')} ${tr('Issued on')} ${UI.fdate(S.today())}.</p></div></section>`;
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(o.title || 'Catalog')}</title><style>${CSS}</style></head><body>${cover}${contents}${pages.join('')}${back}</body></html>`;
+    return { html: I18N.translateHtml(html), count: list.length, pages: pages.length + 2 + (o.contents ? 1 : 0) };
+  }
+
+  const CSS = `@page{size:A4;margin:0}*{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-family:"Segoe UI",Inter,"Noto Sans Arabic",Tahoma,Arial,sans-serif;color:#252525;background:#888}
+  .page{width:210mm;height:297mm;position:relative;overflow:hidden;background:#fff;page-break-after:always;break-after:page;margin:0 auto}
+  @media screen{.page{margin:0 auto 14px;box-shadow:0 4px 18px rgba(0,0,0,.25)}body{padding:14px 0}}
+  .cover,.back{background:#1F1F1F;color:#fff}
+  .bricks{position:absolute;inset:0;background:radial-gradient(ellipse 90% 60% at 50% 42%,rgba(49,169,220,.16),transparent 70%),
+     repeating-linear-gradient(135deg,rgba(255,255,255,.025) 0 2px,transparent 2px 22px)}
+  .cover:after{content:"";position:absolute;left:0;right:0;bottom:0;height:9mm;background:linear-gradient(90deg,#1679B4,#31A9DC)}
+  .cv-top{position:absolute;top:16mm;left:18mm;right:18mm;display:flex;justify-content:space-between;font-size:10pt;letter-spacing:.25em;text-transform:uppercase;color:#9AA3AB}
+  .cv-mid{position:absolute;top:70mm;left:0;right:0;text-align:center}
+  .cv-mid img{height:62mm;max-width:150mm;object-fit:contain}
+  .cv-line{width:28mm;height:3px;background:#31A9DC;margin:12mm auto 9mm}
+  .cv-mid h1{font-size:34pt;font-weight:300;letter-spacing:.02em}
+  .cv-mid p{margin-top:4mm;color:#C9CDD2;font-size:12pt}
+  .cv-bot{position:absolute;left:18mm;right:18mm;bottom:22mm;display:flex;gap:14mm;align-items:flex-end;font-size:10pt;color:#C9CDD2}
+  .cv-bot b{display:block;font-size:22pt;color:#fff;font-weight:600}
+  .cv-ct{margin-inline-start:auto;text-align:end;line-height:1.6}
+  header{height:20mm;margin:0 14mm;display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid #E3E7EB}
+  header img{height:9mm}
+  .crumb{font-size:9pt;letter-spacing:.12em;text-transform:uppercase;color:#6B7580;display:flex;gap:3mm;align-items:center}
+  .crumb .num{color:#fff;background:#1679B4;border-radius:2px;padding:1px 5px;letter-spacing:0;font-weight:700}
+  footer{position:absolute;left:14mm;right:14mm;bottom:8mm;display:flex;justify-content:space-between;align-items:center;font-size:8pt;color:#8A9097;border-top:1px solid #E3E7EB;padding-top:3mm}
+  footer .pg{background:#252525;color:#fff;min-width:7mm;height:7mm;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700}
+  .sect{margin:7mm 14mm 5mm;display:flex;align-items:center;gap:5mm;background:linear-gradient(90deg,#1F1F1F,#2C2C2C);color:#fff;border-radius:3mm;padding:5mm 7mm;position:relative;overflow:hidden}
+  .sect:after{content:"";position:absolute;inset-inline-end:0;top:0;bottom:0;width:30mm;background:linear-gradient(90deg,transparent,#31A9DC55)}
+  .sect .big{font-size:26pt;font-weight:800;color:#31A9DC;line-height:1}
+  .sect h2{font-size:17pt;font-weight:600}.sect p{font-size:9pt;color:#C9CDD2;margin-top:1mm}
+  .grid{display:grid;gap:4mm;margin:6mm 14mm 0}
+  .g3{grid-template-columns:repeat(3,1fr);grid-auto-rows:79mm}.g3.short{grid-auto-rows:72mm;margin-top:0}
+  .g2{grid-template-columns:repeat(2,1fr);grid-auto-rows:118mm}.g2.short{grid-auto-rows:107mm;margin-top:0}
+  .card{border:1px solid #E3E7EB;border-radius:3mm;overflow:hidden;display:flex;flex-direction:column;break-inside:avoid;background:#fff}
+  .ph{flex:1 1 auto;min-height:0;background:radial-gradient(circle at 50% 40%,#fff,#EEF2F5);position:relative;display:flex;align-items:center;justify-content:center;padding:3mm}
+  .ph img{max-width:100%;max-height:100%;object-fit:contain}
+  .ph img.ghost{width:40%;opacity:.12;filter:grayscale(1)}
+  .tag{position:absolute;top:2.5mm;inset-inline-start:2.5mm;font-size:6.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.06em;background:#8A9097;color:#fff;border-radius:2px;padding:1px 4px}
+  .tag.ok{background:#1679B4}
+  .cb{padding:2.6mm 3mm 3mm;border-top:3px solid #31A9DC;flex:0 0 auto}
+  .code{font-size:7pt;color:#1679B4;font-weight:700;letter-spacing:.08em}
+  .n1{font-size:9.5pt;font-weight:600;line-height:1.25;margin-top:.6mm;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .g2 .n1{font-size:12pt}
+  .n2{font-size:8pt;color:#6B7580;margin-top:.4mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .facts{display:flex;flex-wrap:wrap;gap:1mm;margin-top:1.6mm}
+  .facts span{font-size:6.8pt;background:#F1F4F6;color:#3A4148;border-radius:2px;padding:.4mm 1.4mm;display:inline-flex;align-items:center;gap:1mm}
+  .sw{width:2.4mm;height:2.4mm;border-radius:50%;border:1px solid #0002;display:inline-block}
+  .price{margin-top:2mm;display:flex;align-items:baseline;gap:2mm;flex-wrap:wrap}
+  .price b{font-size:12pt;color:#252525}.g2 .price b{font-size:15pt}.price small{font-size:7pt;color:#8A9097}
+  .price .ws{font-size:8pt;color:#1679B4;font-weight:600}.price em{font-style:normal;color:#8A9097;font-weight:400}
+  .toc-h{margin:14mm 14mm 8mm}.toc-h h2{font-size:28pt;font-weight:300}.toc-h p{color:#8A9097;margin-top:2mm}
+  .toc{list-style:none;margin:0 14mm}
+  .toc li{display:flex;align-items:center;gap:4mm;padding:3.4mm 0;border-bottom:1px solid #EEF1F3}
+  .tn{font-weight:800;color:#31A9DC;font-size:13pt;width:10mm}
+  .tt{font-size:12pt;font-weight:600;display:flex;flex-direction:column}.tt small{font-size:8pt;color:#8A9097;font-weight:400}
+  .dots{flex:1;border-bottom:1.5px dotted #C9CDD2;transform:translateY(-1.5mm)}
+  .tp{font-weight:700;font-size:12pt}
+  .bk{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 25mm}
+  .bk img{height:46mm;margin-bottom:12mm}.bk h2{font-weight:300;font-size:20pt;margin-bottom:10mm}
+  .bk-rows{display:flex;gap:16mm;margin-bottom:16mm}.bk-rows small{display:block;color:#31A9DC;font-size:8pt;letter-spacing:.15em;text-transform:uppercase;margin-bottom:2mm}
+  .bk-rows b{font-size:13pt;font-weight:600}
+  .fine{font-size:8pt;color:#8A9097;max-width:130mm;line-height:1.6}
+  [dir=rtl] .sect{background:linear-gradient(270deg,#1F1F1F,#2C2C2C)}`;
+
+  function open() {
+    const cats = DB.all(`SELECT COALESCE(c.id,'') id, COALESCE(c.name,'') name, COUNT(*) n FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 GROUP BY c.id ORDER BY c.name IS NULL, c.name`);
+    const canW = S.can('costs');
+    UI.modal({ title: 'Product catalog', wide: true, body: `<div class="cat-wrap"><div class="cat-opts grid" style="gap:12px">
+        <label class="field"><span>Title on the cover</span><input class="input" name="title" value="${esc(tr('Product Catalog'))}"></label>
+        <label class="field"><span>Prices</span><select class="input" name="price"><option value="retail">Retail price</option>${canW ? '<option value="wholesale">Wholesale price</option><option value="both">Retail and wholesale</option>' : ''}<option value="none">No prices</option></select></label>
+        <label class="field"><span>Layout</span><select class="input" name="size"><option value="normal">9 products per page</option><option value="large">4 large products per page</option></select></label>
+        <label class="chk"><input type="checkbox" name="inStock"> <span>Only products in stock</span></label>
+        <label class="chk"><input type="checkbox" name="stockBadge"> <span>Show “In stock” label</span></label>
+        <label class="chk"><input type="checkbox" name="contents" checked> <span>Contents page</span></label>
+        <div class="field"><span>Categories <a href="#" id="allc" style="font-weight:400">all</a> · <a href="#" id="nonec" style="font-weight:400">none</a></span>
+          <div class="cat-list">${cats.map(c => `<label class="chk"><input type="checkbox" data-c="${esc(c.id)}" checked> <span>${esc(c.name || tr('Other products'))}</span> <small class="muted">${c.n}</small></label>`).join('')}</div></div>
+        <div class="muted" id="cinfo" style="font-size:12px"></div><div class="err-msg"></div>
+      </div><iframe id="cprev" title="Catalog preview" style="width:100%;height:68vh;border:1px solid var(--border);border-radius:8px;background:#888"></iframe></div>`,
+      onMount: ov => {
+        ov.querySelector('.modal').style.width = 'min(1180px, 96vw)';
+        const opts = () => { const d = UI.formData(ov); d.cats = [...ov.querySelectorAll('[data-c]')].filter(x => x.checked).map(x => x.dataset.c); return d; };
+        let timer; const render = () => { clearTimeout(timer); timer = setTimeout(() => { const o = opts(); if (!o.cats.length) { ov.querySelector('#cinfo').textContent = tr('Choose at least one category.'); return; } const r = build(o); ov.querySelector('#cprev').srcdoc = r.html; ov.querySelector('#cinfo').textContent = `${r.count} ${tr('products')} · ${r.pages} ${tr('pages')}`; }, 250); };
+        ov.querySelector('.cat-opts').addEventListener('input', render); ov.querySelector('.cat-opts').addEventListener('change', render);
+        ov.querySelector('#allc').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = true); render(); };
+        ov.querySelector('#nonec').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = false); render(); };
+        ov._opts = opts; render();
+      },
+      actions: [{ label: 'Close', onClick: () => { } }, {
+        label: `${UI.icon('pdf')} Save catalog PDF`, cls: 'primary', onClick: async ov => {
+          const o = ov._opts(); if (!o.cats.length) throw new Error(tr('Choose at least one category.'));
+          const r = build(o);
+          if (window.desktop) await UI.savePdf(`${S.setting('store_name')} Catalog ${S.today()}`, r.html, { bleed: true, sub: 'Catalogs' });
+          else { const w = window.open('', '_blank'); if (w) { w.document.write(r.html); w.document.close(); setTimeout(() => w.print(), 600); } }
+          S.audit('catalog.export', `${r.count} products`);
+          return false;
+        }
+      }]
+    });
+  }
+  return { open, build };
+})();
