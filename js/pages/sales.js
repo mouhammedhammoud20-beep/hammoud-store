@@ -30,11 +30,36 @@ Pages.sales = {
     };
     draw();
   },
+  returnForm(s) {
+    const { esc, money, qty } = UI; const walkIn = s.customer === 'Walk-in Customer';
+    UI.modal({ title: 'Return items · ' + s.number, wide: true, body: `<p class="muted">Type how many of each item the customer brought back. The items go back into stock and the invoice is reduced.</p>
+      <div class="table-wrap" style="border:1px solid var(--border);border-radius:8px"><table class="t"><thead><tr><th>Item</th><th class="num">Sold</th><th class="num">Unit price</th><th class="num">Returned</th></tr></thead><tbody>
+      ${s.items.map(i => `<tr><td>${esc(i.name)}</td><td class="num">${qty(i.qty)}</td><td class="num">${money(i.price)}</td><td class="num"><input class="input" style="width:80px;text-align:end" inputmode="decimal" data-ri="${i.id}" value="0"></td></tr>`).join('')}</tbody></table></div>
+      <div id="rsum" style="margin-top:14px"></div>
+      <div id="rmoney" style="display:none;margin-top:10px"><div class="grid g2"><label class="field"><span>The extra money the customer paid</span><select class="input" name="mode"><option value="refund">Give it back now</option>${walkIn ? '' : '<option value="credit">Keep it as credit on their account</option>'}</select></label>
+      <label class="field"><span>Give back from</span><select class="input" name="account"><option value="cash">Cash drawer</option><option value="bank">Bank / card</option></select></label></div></div><div class="err-msg"></div>`,
+      onMount: ov => {
+        const lines = () => [...ov.querySelectorAll('[data-ri]')].map(x => ({ item_id: x.dataset.ri, qty: +x.value || 0 }));
+        const upd = () => { const box = ov.querySelector('#rsum'); const mb = ov.querySelector('#rmoney');
+          try { const pv = S.returnPreview(s.id, lines());
+            box.innerHTML = `<div class="tiles"><div class="tile"><div class="t-label">Value returned</div><div class="t-value">${money(pv.value)}</div></div><div class="tile"><div class="t-label">New invoice total</div><div class="t-value">${money(pv.total)}</div></div>${pv.excess > 0.005 ? `<div class="tile"><div class="t-label">Customer paid extra</div><div class="t-value">${money(pv.excess)}</div></div>` : `<div class="tile"><div class="t-label">Still owed on invoice</div><div class="t-value">${money(Math.max(pv.total - s.paid, 0))}</div></div>`}</div>${pv.all ? '<p class="muted small">Everything was returned. If the money is given back, the invoice will be marked Cancelled.</p>' : ''}`;
+            mb.style.display = pv.excess > 0.005 ? '' : 'none'; ov.querySelector('[name=account]').closest('.field').style.display = ov.querySelector('[name=mode]').value === 'refund' ? '' : 'none';
+          } catch (e) { box.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; mb.style.display = 'none'; } };
+        ov.addEventListener('input', upd); ov.addEventListener('change', upd); upd();
+        ov._lines = lines;
+      },
+      actions: [{ label: 'Cancel', onClick: () => { } }, { label: 'Confirm return', cls: 'primary', onClick: ov => {
+        const d = UI.formData(ov); const r = S.returnItems(s.id, ov._lines(), { refund: d.mode !== 'credit', account: d.account });
+        UI.toast(r.refunded ? 'Return saved · give back ' + money(r.refunded) : r.credit ? 'Return saved · ' + money(r.credit) + ' credit on account' : 'Return saved · items back in stock', 'ok');
+        App.route(); setTimeout(() => this.showReceipt(s.id), 300);
+      } }] });
+  },
   showReceipt(id, fresh) {
     const s = S.saleDetail(id); const { icon } = UI; let format = 'a4';
     const doc = () => UI.receiptHtml(s, format);
     const actions = [];
     if (s.status === 'posted' && S.can('costs')) actions.push({ label: 'Cancel invoice', cls: 'danger', onClick: async (ov, close) => { close(); if (await UI.confirmBox('Cancel ' + s.number + '?', 'Stock will be returned and any payment refunded in the cash book. This cannot be undone.', 'Cancel invoice', true)) { S.cancelSale(id); UI.toast('Invoice cancelled', 'ok'); App.route(); } return false; } });
+    if (s.status === 'posted' && S.can('costs')) actions.push({ label: 'Return items', onClick: (ov, close) => { close(); this.returnForm(s); return false; } });
     if (s.status === 'quote') actions.push({ label: 'Convert to invoice', cls: 'primary', onClick: (ov, close) => { close(); Pages.pos.cart = s.items.map(i => ({ product_id: i.product_id, name: i.name, qty: i.qty, price: i.price, stock: DB.val('SELECT qty FROM products WHERE id=?', [i.product_id]) })); Pages.pos.customer = s.customer_id; Pages.pos.discount = s.discount; Pages.pos.fromQuote = id; App.go('#/pos'); return false; } });
     actions.push({ label: `${icon('wa')} WhatsApp`, cls: 'wa', onClick: () => { WA.send(s, doc()); return false; } });
     actions.push({ label: `${icon('print')} Print`, onClick: () => { UI.printHtml(doc()); return false; } });

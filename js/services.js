@@ -191,6 +191,44 @@ window.S = (function () {
     });
     audit('sale.cancel', s.number);
   }
+  // Work out what returning some items takes off an invoice (its share of discount and VAT included).
+  function returnPreview(id, lines) {
+    const s = DB.one('SELECT * FROM sales WHERE id=?', [id]);
+    if (!s || s.status !== 'posted') throw new Error('Only a confirmed invoice can take returns.');
+    const items = DB.all('SELECT * FROM sale_items WHERE sale_id=?', [id]);
+    const ret = []; let retSub = 0, retCost = 0;
+    for (const l of lines || []) {
+      const q = +l.qty || 0; if (!q) continue;
+      const it = items.find(i => i.id === l.item_id); if (!it) throw new Error('Line not found on this invoice.');
+      if (q < 0 || q > it.qty + 1e-9) throw new Error(`You can return at most ${it.qty} of ${it.name}.`);
+      ret.push({ it, q }); retSub += q * it.price; retCost += q * it.cost;
+    }
+    if (!ret.length) throw new Error('Enter how many of each item came back.');
+    const all = items.every(i => { const r = ret.find(x => x.it.id === i.id); return r && r.q >= i.qty - 1e-9; });
+    const sub = r2(s.subtotal - retSub);
+    const disc = s.subtotal > 0 ? r2(s.discount * sub / s.subtotal) : 0;
+    const rate = s.subtotal - s.discount > 0 ? (s.tax || 0) / (s.subtotal - s.discount) : 0;
+    const tax = r2((sub - disc) * rate); const total = r2(sub - disc + tax);
+    return { s, ret, all, subtotal: sub, discount: disc, tax, total, costTotal: r2(Math.max((s.cost_total || 0) - retCost, 0)), value: r2(s.total - total), excess: r2(Math.max(s.paid - total, 0)) };
+  }
+  function returnItems(id, lines, { refund = true, account = 'cash' } = {}) {
+    const pv = returnPreview(id, lines); const s = pv.s; const now = new Date().toISOString(); const d = today();
+    const walkIn = s.customer_id === walkInId();
+    const giveBack = pv.excess > 0.005 && (refund || walkIn) ? pv.excess : 0;
+    const note = 'Returned ' + d + ': ' + pv.ret.map(r => `${r.q} × ${r.it.name}`).join(', ') + (giveBack ? ` (refunded $${giveBack.toFixed(2)})` : pv.excess > 0.005 ? ` ($${pv.excess.toFixed(2)} kept as credit)` : '');
+    DB.tx(() => {
+      for (const { it, q } of pv.ret) {
+        DB.run('UPDATE products SET qty=qty+? WHERE id=?', [q, it.product_id]);
+        DB.insert('stock_moves', { date: d, product_id: it.product_id, qty: q, type: 'return', ref_id: id, ref_number: s.number, unit_cost: it.cost, note: 'Returned from invoice', user_id: currentUser && currentUser.id });
+        if (it.qty - q <= 1e-9 && !pv.all) DB.run('DELETE FROM sale_items WHERE id=?', [it.id]); else DB.run('UPDATE sale_items SET qty=? WHERE id=?', [r2(it.qty - q), it.id]);
+      }
+      if (giveBack) DB.insert('cash_entries', { date: d, direction: 'out', amount: giveBack, account, category: 'Refund', partner_id: s.customer_id, ref_id: id, ref_number: s.number, note: 'Refund for items returned on ' + s.number, user_id: currentUser && currentUser.id });
+      DB.run('UPDATE sales SET subtotal=?, discount=?, tax=?, total=?, cost_total=?, paid=?, status=?, notes=?, updated_at=? WHERE id=?',
+        [pv.subtotal, pv.discount, pv.tax, pv.total, pv.costTotal, r2(s.paid - giveBack), pv.all && s.paid - giveBack < 0.005 ? 'cancelled' : 'posted', ((s.notes ? s.notes + '\n' : '') + note), now, id]);
+    });
+    audit('sale.return', `${s.number}: ${note}`);
+    return { refunded: giveBack, credit: r2(pv.excess - giveBack), value: pv.value, all: pv.all };
+  }
   function saleDetail(id) {
     const s = DB.one('SELECT s.*, p.name customer, p.phone customer_phone, p.address customer_address, u.full_name cashier FROM sales s LEFT JOIN partners p ON p.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id WHERE s.id=?', [id]);
     if (s) s.items = DB.all('SELECT * FROM sale_items WHERE sale_id=?', [id]);
@@ -418,6 +456,6 @@ window.S = (function () {
 
   return { DEFAULTS, r2, today, hashPassword, ROLES, can, login, logout, createUser, setPassword, audit, get user() { return currentUser; }, set user(u) { currentUser = u; },
     setting, setSetting, customFields, setCustomFields, dims, supplierId, vatOn, vatPayable, DEFAULTS, nextNumber, categoryId, saveProduct, adjustStock, savePartner, partnerBalance, walkInId,
-    createSale, cancelSale, saleDetail, createPurchase, cancelPurchase, editPurchase, deletePartner, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
+    createSale, cancelSale, returnPreview, returnItems, saleDetail, createPurchase, cancelPurchase, editPurchase, deletePartner, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
     pnl, receivables, payables, customerCredits, supplierAdvances, inventoryValue, localDate, balanceSheet, monthly, forecast, makeBackup, restoreBackup };
 })();
