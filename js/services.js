@@ -129,6 +129,15 @@ window.S = (function () {
     const pay = DB.val("SELECT COALESCE(SUM(amount),0) FROM cash_entries WHERE partner_id=? AND category='Supplier payment'", [id]);
     return r2(p.opening_balance + due - pay);
   }
+  function deletePartner(id) {
+    const p = DB.one('SELECT * FROM partners WHERE id=?', [id]);
+    if (!p) throw new Error('Not found.');
+    if (p.type === 'customer' && p.name === 'Walk-in Customer') throw new Error('The Walk-in Customer is used for cash sales and cannot be deleted.');
+    const bal = partnerBalance(id);
+    if (Math.abs(bal) > 0.005) throw new Error((p.type === 'customer' ? (bal > 0 ? 'This customer still owes ' : 'This customer has a credit of ') : (bal > 0 ? 'You still owe this supplier ' : 'This supplier owes you ')) + '$' + Math.abs(bal).toFixed(2) + '. Settle the balance first, then delete.');
+    DB.update('partners', id, { active: 0 });
+    audit('partner.delete', p.name);
+  }
   function walkInId() {
     const w = DB.one("SELECT id FROM partners WHERE type='customer' AND name='Walk-in Customer'");
     return w ? w.id : savePartner({ type: 'customer', name: 'Walk-in Customer' });
@@ -234,6 +243,46 @@ window.S = (function () {
       DB.run("UPDATE purchases SET status='cancelled', updated_at=? WHERE id=?", [new Date().toISOString(), id]);
     });
     audit('purchase.cancel', pu.number);
+  }
+
+  function editPurchase(id, { date, supplier_id, items, paid, notes = '', account }) {
+    const pu = DB.one('SELECT * FROM purchases WHERE id=?', [id]);
+    if (!pu || pu.status !== 'posted') throw new Error('Only a confirmed purchase can be edited.');
+    if (!supplier_id) throw new Error('Choose a supplier.');
+    if (!items || !items.length) throw new Error('Add at least one product.');
+    for (const i of items) if (!(+i.qty > 0) || !(+i.cost >= 0)) throw new Error('Each line needs a quantity above zero and a cost of zero or more.');
+    if (paid !== undefined && !(+paid >= 0)) throw new Error('Amount paid must be zero or more.');
+    const total = r2(items.reduce((s, i) => s + i.qty * i.cost, 0));
+    const paidAmt = r2(paid === undefined ? total : Math.min(+paid, total));
+    const d = date || pu.date; const now = () => new Date().toISOString();
+    DB.tx(() => {
+      // 1. undo what the old lines did to stock and average cost
+      for (const i of DB.all('SELECT * FROM purchase_items WHERE purchase_id=?', [id])) {
+        const p = DB.one('SELECT * FROM products WHERE id=?', [i.product_id]);
+        if (p) { const restQ = p.qty - i.qty; const cost = restQ > 0 ? Math.max((p.qty * p.cost - i.qty * i.cost) / restQ, 0) : p.cost;
+          DB.run('UPDATE products SET qty=qty-?, cost=?, updated_at=? WHERE id=?', [i.qty, cost, now(), p.id]); }
+      }
+      DB.run("DELETE FROM stock_moves WHERE ref_id=? AND type='purchase'", [id]);
+      DB.run('DELETE FROM purchase_items WHERE purchase_id=?', [id]);
+      // 2. apply the corrected lines
+      for (const i of items) {
+        const p = DB.one('SELECT * FROM products WHERE id=?', [i.product_id]);
+        const oldQ = Math.max(p.qty, 0); const newCost = oldQ + i.qty > 0 ? (oldQ * p.cost + i.qty * i.cost) / (oldQ + i.qty) : i.cost;
+        DB.insert('purchase_items', { purchase_id: id, product_id: p.id, name: p.name, qty: i.qty, cost: i.cost });
+        DB.run('UPDATE products SET qty=qty+?, cost=?, updated_at=? WHERE id=?', [i.qty, newCost, now(), p.id]);
+        DB.insert('stock_moves', { date: d, product_id: p.id, qty: i.qty, type: 'purchase', ref_id: id, ref_number: pu.number, unit_cost: i.cost, user_id: currentUser && currentUser.id });
+      }
+      DB.run('UPDATE purchases SET date=?, supplier_id=?, total=?, paid=?, notes=?, updated_at=? WHERE id=?', [d, supplier_id, total, paidAmt, notes, now(), id]);
+      // 3. the payment made with it
+      const pays = DB.all("SELECT * FROM cash_entries WHERE ref_id=? AND category='Purchase' ORDER BY created_at", [id]);
+      const acct = account || (pays[0] && pays[0].account) || 'cash';
+      pays.slice(paidAmt > 0 ? 1 : 0).forEach(c => DB.run('DELETE FROM cash_entries WHERE id=?', [c.id]));
+      if (paidAmt > 0) {
+        if (pays[0]) DB.run('UPDATE cash_entries SET date=?, amount=?, account=?, partner_id=?, updated_at=? WHERE id=?', [d, paidAmt, acct, supplier_id, now(), pays[0].id]);
+        else DB.insert('cash_entries', { date: d, direction: 'out', amount: paidAmt, account: acct, category: 'Purchase', partner_id: supplier_id, ref_id: id, ref_number: pu.number, note: 'Payment for ' + pu.number, user_id: currentUser && currentUser.id });
+      }
+    });
+    audit('purchase.edit', `${pu.number} total ${pu.total} -> ${total}`);
   }
 
   /* ---------- cash ---------- */
@@ -369,6 +418,6 @@ window.S = (function () {
 
   return { DEFAULTS, r2, today, hashPassword, ROLES, can, login, logout, createUser, setPassword, audit, get user() { return currentUser; }, set user(u) { currentUser = u; },
     setting, setSetting, customFields, setCustomFields, dims, supplierId, vatOn, vatPayable, DEFAULTS, nextNumber, categoryId, saveProduct, adjustStock, savePartner, partnerBalance, walkInId,
-    createSale, cancelSale, saleDetail, createPurchase, cancelPurchase, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
+    createSale, cancelSale, saleDetail, createPurchase, cancelPurchase, editPurchase, deletePartner, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
     pnl, receivables, payables, customerCredits, supplierAdvances, inventoryValue, localDate, balanceSheet, monthly, forecast, makeBackup, restoreBackup };
 })();
