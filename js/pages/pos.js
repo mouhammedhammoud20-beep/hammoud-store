@@ -31,7 +31,7 @@ Pages.pos = {
         <div class="row" style="margin-top:6px"><span class="big">Total</span><span class="big num">${money(total)}</span></div>
         ${S.setting('show_lbp') === '1' ? `<div class="row small muted"><span></span><span>${UI.lbp(total)}</span></div>` : ''}
         <button class="btn primary lg" id="pay" style="width:100%;justify-content:center;margin-top:10px" ${this.cart.length ? '' : 'disabled'}>Charge ${money(total)}  <span class="kbd" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)">F9</span></button>
-        <button class="btn" id="quote" style="width:100%;justify-content:center;margin-top:6px" ${this.cart.length ? '' : 'disabled'}>Save as quotation</button>`;
+        <button class="btn" id="quote" style="width:100%;justify-content:center;margin-top:6px" ${this.cart.length ? '' : 'disabled'}>${this.fromQuote && DB.val("SELECT status FROM sales WHERE id=?", [this.fromQuote]) === 'quote' ? 'Save changes to ' + UI.esc(DB.val('SELECT number FROM sales WHERE id=?', [this.fromQuote])) : 'Save as quotation'}</button>`;
       el.querySelector('#disc').onchange = e => { this.discount = Math.max(0, +e.target.value || 0); drawCart(); };
       const fab = el.querySelector('#cartFab'), n = this.cart.reduce((s, l) => s + (+l.qty || 0), 0), sum = Math.max(0, this.cart.reduce((s, l) => s + l.qty * l.price, 0) - (this.discount || 0));
       fab.innerHTML = `${I18N.tr('View sale')} (${n}) · ${UI.money(sum)}`; fab.style.visibility = this.cart.length ? 'visible' : 'hidden';
@@ -91,6 +91,17 @@ Pages.pos = {
   saveQuote(drawCart) {
     const sub = S.r2(this.cart.reduce((s, l) => s + l.qty * l.price, 0));
     const taxable = S.r2(sub - (this.discount || 0)); const tax = S.vatOn() ? S.r2(taxable * S.setting('tax_rate') / 100) : 0;
+    const open = this.fromQuote && DB.one("SELECT id, number FROM sales WHERE id=? AND status='quote'", [this.fromQuote]);
+    if (open) {
+      DB.tx(() => {
+        DB.run('DELETE FROM sale_items WHERE sale_id=?', [open.id]);
+        DB.run('UPDATE sales SET customer_id=?, subtotal=?, discount=?, tax=?, total=?, updated_at=? WHERE id=?', [this.customer, sub, this.discount || 0, tax, S.r2(taxable + tax), new Date().toISOString(), open.id]);
+        this.cart.forEach(l => DB.insert('sale_items', { sale_id: open.id, product_id: l.product_id, name: l.name, qty: l.qty, price: l.price, cost: 0 }));
+      });
+      S.audit('quote.edit', open.number); UI.toast('Quotation updated', 'ok');
+      this.cart = []; this.discount = 0; this.fromQuote = null; drawCart();
+      Pages.sales.showReceipt(open.id, true); return;
+    }
     const number = S.nextNumber('sales', 'QT-');
     let id;
     DB.tx(() => {
