@@ -150,25 +150,26 @@ window.UI = (function () {
   function retNotes(s) { const r = String(s.notes || '').split('\n').filter(l => l.startsWith('Returned ')); return r.length ? `<div style="font-size:11px;margin-top:8px;color:#555">${r.map(esc).join('<br>')}</div>` : ''; }
   function receiptHtml(s, format = 'a4') {
     const st = k => esc(S.setting(k)); const showL = S.setting('show_lbp') === '1';
-    const due = S.r2(s.total - s.paid);
+    const isQ = s.status === 'quote' || s.status === 'quote_cancelled'; const dead = s.status === 'cancelled' || s.status === 'quote_cancelled';
+    const due = isQ ? 0 : S.r2(s.total - s.paid);
     if (format === 'thermal') {
       return wrapDoc(`<div class="thermal"><div class="c"><img src="${S.setting('logo') || BRAND.mark}" style="max-height:44px;max-width:120px"><br><b style="font-size:14px">${st('store_name')}</b><br>${st('store_address')}<br>${st('store_phone')}</div><hr>
-        <div>Receipt: <b>${esc(s.number)}</b><br>Date: ${fdatetime(s.created_at)}<br>Customer: ${esc(s.customer)}<br>Cashier: ${esc(s.cashier || '')}</div><hr>
+        <div>${isQ ? 'Quotation' : 'Receipt'}: <b>${esc(s.number)}</b><br>Date: ${fdatetime(s.created_at)}<br>Customer: ${esc(s.customer)}<br>Cashier: ${esc(s.cashier || '')}</div><hr>
         <table>${s.items.map(i => `<tr><td colspan="3">${esc(i.name)}</td></tr><tr><td>${qty(i.qty)} x ${money(i.price)}</td><td></td><td class="num">${money(i.qty * i.price)}</td></tr>`).join('')}</table><hr>
         <table><tr><td>Subtotal</td><td class="num">${money(s.subtotal)}</td></tr>${s.discount ? `<tr><td>Discount</td><td class="num">-${money(s.discount)}</td></tr>` : ''}${s.tax ? `<tr><td>VAT</td><td class="num">${money(s.tax)}</td></tr>` : ''}
         <tr><td><b>TOTAL</b></td><td class="num"><b>${money(s.total)}</b></td></tr>${showL ? `<tr><td></td><td class="num">${lbp(s.total)}</td></tr>` : ''}
-        <tr><td>Paid (${esc(s.payment_method)})</td><td class="num">${money(s.paid)}</td></tr>${due > 0 ? `<tr><td>Balance due</td><td class="num">${money(due)}</td></tr>` : ''}${due < -0.005 ? `<tr><td>Credit</td><td class="num">${money(-due)}</td></tr>` : ''}</table>${retNotes(s)}<hr>
-        <div class="c">${st('receipt_footer')}</div>${s.status === 'cancelled' ? '<div class="c"><span class="stamp">CANCELLED</span></div>' : ''}</div>`, s.number);
+        ${isQ ? '' : `<tr><td>Paid (${esc(s.payment_method)})</td><td class="num">${money(s.paid)}</td></tr>`}${due > 0 ? `<tr><td>Balance due</td><td class="num">${money(due)}</td></tr>` : ''}${due < -0.005 ? `<tr><td>Credit</td><td class="num">${money(-due)}</td></tr>` : ''}</table>${retNotes(s)}<hr>
+        <div class="c">${st('receipt_footer')}</div>${dead ? '<div class="c"><span class="stamp">CANCELLED</span></div>' : ''}</div>`, s.number);
     }
     return wrapDoc(`<div class="doc"><div class="head"><div>${docLogo()}<div class="brand">${st('store_name')}</div><div class="muted">${st('store_tagline')}</div><div class="muted">${st('store_address')} · ${st('store_phone')}</div></div>
-      <div><div class="title">${due > 0 ? 'INVOICE' : 'SALES RECEIPT'}</div><div class="muted" style="text-align:end">${esc(s.number)}<br>${fdate(s.date)}</div>${s.status === 'cancelled' ? '<div class="stamp">CANCELLED</div>' : ''}</div></div>
+      <div><div class="title">${isQ ? 'QUOTATION' : due > 0 ? 'INVOICE' : 'SALES RECEIPT'}</div><div class="muted" style="text-align:end">${esc(s.number)}<br>${fdate(s.date)}</div>${dead ? '<div class="stamp">CANCELLED</div>' : ''}</div></div>
       <div class="meta"><div class="box"><div class="muted" style="font-size:11px;text-transform:uppercase">Bill to</div><b>${esc(s.customer)}</b><br>${esc(s.customer_phone || '')}<br>${esc(s.customer_address || '')}</div>
       <div class="box"><div class="muted" style="font-size:11px;text-transform:uppercase">Payment</div>${esc((s.payment_method || '').replace(/^./, c => c.toUpperCase()))}<br>Served by ${esc(s.cashier || '')}</div></div>
       <table><thead><tr><th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead><tbody>
       ${s.items.map((i, k) => `<tr><td>${k + 1}</td><td>${esc(i.name)}</td><td class="num">${qty(i.qty)}</td><td class="num">${money(i.price)}</td><td class="num">${money(i.qty * i.price)}</td></tr>`).join('')}</tbody></table>
       <table class="tot"><tr><td>Subtotal</td><td class="num">${money(s.subtotal)}</td></tr>${s.discount ? `<tr><td>Discount</td><td class="num">-${money(s.discount)}</td></tr>` : ''}${s.tax ? `<tr><td>VAT</td><td class="num">${money(s.tax)}</td></tr>` : ''}
       <tr class="g"><td>Total</td><td class="num">${money(s.total)}</td></tr>${showL ? `<tr><td class="muted">Total in LBP</td><td class="num muted">${lbp(s.total)}</td></tr>` : ''}
-      <tr><td>Paid</td><td class="num">${money(s.paid)}</td></tr>${due > 0 ? `<tr><td><b>Balance due</b></td><td class="num"><b>${money(due)}</b></td></tr>` : ''}${due < -0.005 ? `<tr><td>Credit to customer</td><td class="num">${money(-due)}</td></tr>` : ''}</table>
+      ${isQ ? '' : `<tr><td>Paid</td><td class="num">${money(s.paid)}</td></tr>`}${due > 0 ? `<tr><td><b>Balance due</b></td><td class="num"><b>${money(due)}</b></td></tr>` : ''}${due < -0.005 ? `<tr><td>Credit to customer</td><td class="num">${money(-due)}</td></tr>` : ''}</table>
       ${retNotes(s)}
       ${showL ? `<div class="muted" style="font-size:11px;margin-top:6px;text-align:end">Exchange rate: 1 USD = ${(+S.setting('lbp_rate')).toLocaleString()} LBP</div>` : ''}
       <div class="foot">${st('receipt_footer')}</div></div>`, s.number);

@@ -4,7 +4,7 @@ Pages.sales = {
     const { esc, money, fdate, icon } = UI; const st = this.state;
     if (!st.from) { const d = new Date(Date.now() - 30 * 864e5); st.from = S.localDate(d); st.to = S.today(); }
     if (params.tab) st.tab = params.tab;
-    const rows = () => DB.all(`SELECT s.*, p.name customer FROM sales s LEFT JOIN partners p ON p.id=s.customer_id WHERE s.status=? AND s.date BETWEEN ? AND ? AND (s.number LIKE ? OR p.name LIKE ?) ORDER BY s.date DESC, s.number DESC LIMIT 1000`, [st.tab, st.from, st.to, '%' + st.q + '%', '%' + st.q + '%']);
+    const rows = () => DB.all(`SELECT s.*, p.name customer FROM sales s LEFT JOIN partners p ON p.id=s.customer_id WHERE s.status IN (?,?) AND s.date BETWEEN ? AND ? AND (s.number LIKE ? OR p.name LIKE ?) ORDER BY s.date DESC, s.number DESC LIMIT 1000`, [st.tab, st.tab === 'cancelled' ? 'quote_cancelled' : st.tab, st.from, st.to, '%' + st.q + '%', '%' + st.q + '%']);
     el.innerHTML = `<div class="page-head"><div><h1>Invoices &amp; Quotes</h1><p>Every sale, receipt and quotation. Click a row to view, print or export it.</p></div>
       <div class="actions"><a class="btn primary" href="#/pos">${icon('plus')} New sale</a><button class="btn" id="xls">${icon('download')} Export to Excel</button></div></div>
       <div class="card"><div class="card-h"><div class="actions"><div class="seg">${[['posted', 'Invoices'], ['quote', 'Quotations'], ['cancelled', 'Cancelled']].map(([k, l]) => `<button data-tab="${k}" class="${st.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -15,7 +15,7 @@ Pages.sales = {
       const r = rows(); const tot = r.reduce((a, s) => ({ t: a.t + s.total, p: a.p + s.paid }), { t: 0, p: 0 });
       el.querySelector('#tbl').innerHTML = r.length ? `<table class="t"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Payment</th><th class="num">Total</th><th class="num">Paid</th><th>Status</th></tr></thead><tbody>
         ${r.map(s => { const due = S.r2(s.total - s.paid); return `<tr class="click" data-id="${s.id}"><td><b>${esc(s.number)}</b></td><td>${fdate(s.date)}</td><td>${esc(s.customer)}</td><td>${esc(s.payment_method || '—')}</td><td class="num">${money(s.total)}</td><td class="num">${money(s.paid)}</td>
-        <td>${s.status === 'quote' ? UI.badge('Quotation', 'info') : s.status === 'cancelled' ? UI.badge('Cancelled', 'neutral') : due > 0 ? UI.badge('Due ' + money(due), 'warn') : UI.badge('Paid', 'good')}</td></tr>`; }).join('')}</tbody>
+        <td>${s.status === 'quote' ? UI.badge('Quotation', 'info') : s.status === 'cancelled' ? UI.badge('Cancelled', 'neutral') : s.status === 'quote_cancelled' ? UI.badge('Cancelled quotation', 'neutral') : due > 0 ? UI.badge('Due ' + money(due), 'warn') : UI.badge('Paid', 'good')}</td></tr>`; }).join('')}</tbody>
         <tfoot><tr><td colspan="4">${r.length} documents</td><td class="num">${money(tot.t)}</td><td class="num">${money(tot.p)}</td><td></td></tr></tfoot></table>` : '<div class="empty">No documents in this period.</div>';
     };
     el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { st.tab = b.dataset.tab; this.render(el, {}); });
@@ -60,6 +60,7 @@ Pages.sales = {
     const actions = [];
     if (s.status === 'posted' && S.can('costs')) actions.push({ label: 'Cancel invoice', cls: 'danger', onClick: async (ov, close) => { close(); if (await UI.confirmBox('Cancel ' + s.number + '?', 'Stock will be returned and any payment refunded in the cash book. This cannot be undone.', 'Cancel invoice', true)) { S.cancelSale(id); UI.toast('Invoice cancelled', 'ok'); App.route(); } return false; } });
     if (s.status === 'posted' && S.can('costs')) actions.push({ label: 'Return items', onClick: (ov, close) => { close(); this.returnForm(s); return false; } });
+    if (s.status === 'quote') actions.push({ label: 'Cancel quotation', cls: 'danger', onClick: async (ov, close) => { close(); if (await UI.confirmBox('Cancel ' + s.number + '?', 'The quotation moves to the Cancelled tab and can no longer be turned into an invoice. Stock and money are not affected.', 'Cancel quotation', true)) { try { S.cancelQuote(id); UI.toast('Quotation cancelled', 'ok'); } catch (e) { UI.toast(e.message, 'err'); } App.route(); } return false; } });
     if (s.status === 'quote') actions.push({ label: 'Convert to invoice', cls: 'primary', onClick: (ov, close) => { close(); Pages.pos.cart = s.items.map(i => ({ product_id: i.product_id, name: i.name, qty: i.qty, price: i.price, stock: DB.val('SELECT qty FROM products WHERE id=?', [i.product_id]) })); Pages.pos.customer = s.customer_id; Pages.pos.discount = s.discount; Pages.pos.fromQuote = id; App.go('#/pos'); return false; } });
     actions.push({ label: `${icon('wa')} WhatsApp`, cls: 'wa', onClick: () => { WA.send(s, doc()); return false; } });
     actions.push({ label: `${icon('print')} Print`, onClick: () => { UI.printHtml(doc()); return false; } });

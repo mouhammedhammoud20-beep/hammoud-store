@@ -191,6 +191,12 @@ window.S = (function () {
     });
     audit('sale.cancel', s.number);
   }
+  function cancelQuote(id) {
+    const s = DB.one('SELECT * FROM sales WHERE id=?', [id]);
+    if (!s || s.status !== 'quote') throw new Error('Only an open quotation can be cancelled.');
+    DB.run("UPDATE sales SET status='quote_cancelled', updated_at=? WHERE id=?", [new Date().toISOString(), id]);
+    audit('quote.cancel', s.number);
+  }
   // Work out what returning some items takes off an invoice (its share of discount and VAT included).
   function returnPreview(id, lines) {
     const s = DB.one('SELECT * FROM sales WHERE id=?', [id]);
@@ -456,6 +462,6 @@ window.S = (function () {
 
   return { DEFAULTS, r2, today, hashPassword, ROLES, can, login, logout, createUser, setPassword, audit, get user() { return currentUser; }, set user(u) { currentUser = u; },
     setting, setSetting, customFields, setCustomFields, dims, supplierId, vatOn, vatPayable, DEFAULTS, nextNumber, categoryId, saveProduct, adjustStock, savePartner, partnerBalance, walkInId,
-    createSale, cancelSale, returnPreview, returnItems, saleDetail, createPurchase, cancelPurchase, editPurchase, deletePartner, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
+    createSale, cancelSale, cancelQuote, returnPreview, returnItems, saleDetail, createPurchase, cancelPurchase, editPurchase, deletePartner, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
     pnl, receivables, payables, customerCredits, supplierAdvances, inventoryValue, localDate, balanceSheet, monthly, forecast, makeBackup, restoreBackup };
 })();
