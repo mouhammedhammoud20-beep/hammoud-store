@@ -85,6 +85,21 @@
       const d = f.contentDocument;
       await Promise.all([...d.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
       if (d.fonts && d.fonts.ready) await d.fonts.ready;
+      const sheets = thermal ? [] : [...d.querySelectorAll('section.page')];
+      if (sheets.length) {
+        // Multi-page documents (the catalog): draw one A4 page at a time, so no picture gets bigger than an iPhone allows
+        const st = d.createElement('style'); st.textContent = 'body{padding:0!important;background:#fff!important}.page{margin:0!important;box-shadow:none!important}'; d.head.appendChild(st);
+        f.style.height = '1123px';
+        const { jsPDF } = window.jspdf; const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+        for (let i = 0; i < sheets.length; i++) {
+          if (sheets.length > 3 && i % 4 === 0 && window.UI) UI.toast(tr('Preparing PDF…') + ` ${i + 1}/${sheets.length}`);
+          const c = await html2canvas(sheets[i], { scale: 1.6, backgroundColor: '#ffffff', width: 794, height: 1123, windowWidth: 794, useCORS: true, logging: false });
+          if (i) pdf.addPage();
+          pdf.addImage(c.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+          c.width = c.height = 0;
+        }
+        return new File([pdf.output('blob')], name, { type: 'application/pdf' });
+      }
       const h = Math.max(d.documentElement.scrollHeight, d.body.scrollHeight); f.style.height = h + 'px';
       const canvas = await html2canvas(d.body, { scale: 2, backgroundColor: '#ffffff', width: w, windowWidth: w, height: h, windowHeight: h, useCORS: true, logging: false });
       const { jsPDF } = window.jspdf;

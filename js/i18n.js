@@ -247,7 +247,7 @@ window.I18N = (function () {
  "Warranty": "الكفالة",
  "Open error log folder": "فتح مجلد سجل الأخطاء",
  "Could not complete this:": "تعذّر إتمام العملية:",
- "Preparing PDF…": "جارٍ تجهيز ملف PDF…",
+ "Preparing PDF…": "جارٍ تجهيز ملف PDF…", "CATALOG_WA": "مرحباً {customer}، إليكم {title} من {store}. أرسلوا لنا رموز الأصناف التي تحتاجونها وسنجهّز طلبكم.\nهاتف / واتساب: {phone}", "Send catalog on WhatsApp": "إرسال الكتالوج على واتساب", "WhatsApp number": "رقم واتساب", "Type a number below": "اكتب رقماً في الأسفل", "Price list (about 24 per page)": "قائمة أسعار (حوالي 24 في الصفحة)", "Price list": "قائمة الأسعار", "continued": "تابع", "Details": "التفاصيل", "Unit": "الوحدة", "Price": "السعر", "Retail": "المفرق", "Wholesale": "الجملة", "In stock": "متوفر", "On order": "عند الطلب", "The catalog PDF is prepared, then tap Share, choose WhatsApp and the customer.": "يتم تجهيز ملف الكتالوج، ثم اضغط مشاركة واختر واتساب والزبون.", "WhatsApp opens with the catalog PDF attached and the message as its caption. Press Send.": "يفتح واتساب مع ملف الكتالوج مرفقاً والرسالة معه. اضغط إرسال.", "The catalog PDF is saved to “Hammoud Exports › Catalogs” and copied. In the chat press Ctrl+V or drag the file in, then press Send.": "يُحفظ ملف الكتالوج في «Hammoud Exports › Catalogs» ويُنسخ. في المحادثة اضغط Ctrl+V أو اسحب الملف ثم اضغط إرسال.",
  "Saved to ": "تم الحفظ في ",
  "WhatsApp": "واتساب",
  "Send on WhatsApp": "إرسال عبر واتساب",

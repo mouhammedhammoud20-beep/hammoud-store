@@ -28,6 +28,37 @@ window.Catalog = (() => {
       ${price.length ? `<div class="price">${price.join('')}</div>` : ''}</div></div>`;
   }
 
+  // One line of the price list
+  function row(p, o, ar) {
+    const n1 = ar && p.name_ar ? p.name_ar : p.name, n2 = ar ? (p.name_ar ? p.name : '') : (p.name_ar || '');
+    const facts = [p.color ? `${swatch(p.color)}${esc(p.color)}` : '', S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : ''].filter(Boolean);
+    const pr = [];
+    if ((o.price === 'retail' || o.price === 'both')) pr.push(`<td class="lp">${p.price > 0 ? UI.money(p.price) : '—'}</td>`);
+    if ((o.price === 'wholesale' || o.price === 'both')) pr.push(`<td class="lp ws">${p.wholesale_price > 0 ? UI.money(p.wholesale_price) : '—'}</td>`);
+    return `<tr><td class="lt">${p.image ? `<img src="${esc(UI.imgSrc(p.image))}" alt="">` : ''}</td><td class="lc">${esc(p.sku || '')}</td>
+      <td class="ln"><b>${esc(n1)}</b>${n2 ? `<small dir="auto">${esc(n2)}</small>` : ''}</td><td class="lf">${facts.map(f => `<span>${f}</span>`).join('')}</td>
+      <td class="lu">${esc(tr(p.unit || 'pcs'))}</td>${pr.join('')}${o.stockBadge ? `<td class="ls">${p.qty > 0 ? `<i class="ok">${tr('In stock')}</i>` : `<i>${tr('On order')}</i>`}</td>` : ''}</tr>`;
+  }
+  function listPages(groups, o, ar, startPage, chrome) {
+    // Page budget in mm: rows are 10mm, a category heading 11mm, the column titles 8mm
+    const BUDGET = 249, ROW = 10, HEAD = 11, TH = 8;
+    const pages = []; const toc = []; let cur = null, used = 0, pageNo = startPage;
+    const thead = `<thead><tr><th></th><th>${tr('Code')}</th><th>${tr('Product')}</th><th>${tr('Details')}</th><th>${tr('Unit')}</th>${o.price === 'retail' || o.price === 'both' ? `<th class="lp">${tr(o.price === 'both' ? 'Retail' : 'Price')}</th>` : ''}${o.price === 'wholesale' || o.price === 'both' ? `<th class="lp">${tr('Wholesale')}</th>` : ''}${o.stockBadge ? '<th></th>' : ''}</tr></thead>`;
+    const cols = 5 + (o.price === 'both' ? 2 : o.price === 'none' ? 0 : 1) + (o.stockBadge ? 1 : 0);
+    const newPage = gname => { cur = { rows: [], g: gname }; pages.push(cur); pageNo++; used = TH; };
+    groups.forEach((g, gi) => {
+      g.items.forEach((p, i) => {
+        const need = (i === 0 ? HEAD : 0) + ROW;
+        if (!cur || used + need > BUDGET || (i === 0 && used + HEAD + ROW * 2 > BUDGET && g.items.length > 1)) { newPage(g.name); if (i > 0) { cur.rows.push(`<tr class="lh"><td colspan="${cols}"><span class="num">${String(gi + 1).padStart(2, '0')}</span>${esc(g.name)} <small>${tr('continued')}</small></td></tr>`); used += HEAD; } }
+        if (i === 0) { toc.push({ name: g.name, count: g.items.length, page: pageNo, n: gi + 1 }); cur.rows.push(`<tr class="lh"><td colspan="${cols}"><span class="num">${String(gi + 1).padStart(2, '0')}</span>${esc(g.name)} <small>${g.items.length} ${tr('products')}</small></td></tr>`); used += HEAD; cur.g = cur.g || g.name; }
+        cur.rows.push(row(p, o, ar)); used += ROW;
+      });
+    });
+    return { toc, pages: pages.map((pg, i) => `<section class="page inner"><header><img src="${chrome.logoH}" alt=""><div class="crumb">${tr('Price list')}</div></header>
+      <table class="pl">${thead}<tbody>${pg.rows.join('')}</tbody></table>
+      <footer><span>${chrome.st('store_name')} · <bdi dir="ltr">${chrome.st('store_phone')}</bdi></span><span>${tr('Catalog')} ${chrome.year}</span><span class="pg">${startPage + i + 1}</span></footer></section>`) };
+  }
+
   function build(o) {
     const ar = I18N.lang === 'ar';
     const list = products(o);
@@ -35,9 +66,10 @@ window.Catalog = (() => {
     const groups = []; list.forEach(p => { const g = groups[groups.length - 1]; const name = p.category || tr('Other products'); if (g && g.name === name) g.items.push(p); else groups.push({ name, items: [p] }); });
     const st = k => esc(S.setting(k)); const year = new Date().getFullYear();
     const logoW = S.setting('logo') || BRAND.stackedWhite, logoH = S.setting('logo') || BRAND.horizontal;
-    const pages = []; let pageNo = 1 + (o.contents ? 1 : 0);
-    const toc = [];
-    groups.forEach((g, gi) => {
+    let pages = []; let pageNo = 1 + (o.contents ? 1 : 0);
+    let toc = [];
+    if (o.size === 'list') { const r = listPages(groups, o, ar, pageNo, { logoH, st, year }); pages = r.pages; toc = r.toc; }
+    else groups.forEach((g, gi) => {
       for (let i = 0; i < g.items.length; i += per) {
         pageNo++;
         if (i === 0) toc.push({ name: g.name, count: g.items.length, page: pageNo, n: gi + 1 });
@@ -122,7 +154,21 @@ window.Catalog = (() => {
   .bk-rows{display:flex;gap:16mm;margin-bottom:16mm}.bk-rows small{display:block;color:#31A9DC;font-size:8pt;letter-spacing:.15em;text-transform:uppercase;margin-bottom:2mm}
   .bk-rows b{font-size:13pt;font-weight:600}
   .fine{font-size:8pt;color:#8A9097;max-width:130mm;line-height:1.6}
-  [dir=rtl] .sect{background:linear-gradient(270deg,#1F1F1F,#2C2C2C)}`;
+  [dir=rtl] .sect{background:linear-gradient(270deg,#1F1F1F,#2C2C2C)}
+  .pl{width:calc(100% - 28mm);margin:5mm 14mm 0;border-collapse:collapse;font-size:8.5pt}
+  .pl thead th{height:8mm;font-size:7pt;letter-spacing:.08em;text-transform:uppercase;color:#6B7580;font-weight:600;text-align:start;border-bottom:1.5px solid #252525;padding:0 1.5mm}
+  .pl td{height:10mm;padding:0 1.5mm;border-bottom:1px solid #EEF1F3;vertical-align:middle}
+  .pl tr:nth-child(even) td{background:#FAFBFC}
+  .pl .lh td{height:11mm;background:#fff!important;border-bottom:2px solid #31A9DC;font-size:11pt;font-weight:700;vertical-align:bottom;padding-bottom:1.6mm}
+  .pl .lh .num{display:inline-block;background:#1679B4;color:#fff;border-radius:2px;padding:0 1.6mm;margin-inline-end:2.5mm;font-size:9pt}
+  .pl .lh small{font-weight:400;color:#8A9097;font-size:8pt;margin-inline-start:2mm}
+  .lt{width:10mm}.lt img{width:8mm;height:8mm;object-fit:contain;display:block}
+  .lc{width:20mm;font-size:7pt;color:#1679B4;font-weight:700;letter-spacing:.04em;white-space:nowrap}
+  .ln b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70mm}.ln small{display:block;font-size:7pt;color:#6B7580;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70mm}
+  .lf span{display:inline-flex;align-items:center;gap:1mm;font-size:6.8pt;background:#F1F4F6;border-radius:2px;padding:.3mm 1.3mm;margin-inline-end:1mm;white-space:nowrap}
+  .lu{width:12mm;font-size:7.5pt;color:#6B7580}
+  .lp{width:20mm;text-align:end!important;font-weight:700;white-space:nowrap;font-size:9.5pt}.lp.ws{color:#1679B4;font-size:8.5pt}
+  .ls{width:16mm;text-align:end}.ls i{font-style:normal;font-size:6.5pt;font-weight:700;text-transform:uppercase;color:#8A9097}.ls i.ok{color:#1679B4}`;
 
   function open() {
     const cats = DB.all(`SELECT COALESCE(c.id,'') id, COALESCE(c.name,'') name, COUNT(*) n FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 GROUP BY c.id ORDER BY c.name IS NULL, c.name`);
@@ -130,7 +176,7 @@ window.Catalog = (() => {
     UI.modal({ title: 'Product catalog', wide: true, body: `<div class="cat-wrap"><div class="cat-opts grid" style="gap:12px">
         <label class="field"><span>Title on the cover</span><input class="input" name="title" value="${esc(tr('Product Catalog'))}"></label>
         <label class="field"><span>Prices</span><select class="input" name="price"><option value="retail">Retail price</option>${canW ? '<option value="wholesale">Wholesale price</option><option value="both">Retail and wholesale</option>' : ''}<option value="none">No prices</option></select></label>
-        <label class="field"><span>Layout</span><select class="input" name="size"><option value="normal">9 products per page</option><option value="large">4 large products per page</option></select></label>
+        <label class="field"><span>Layout</span><select class="input" name="size"><option value="normal">9 products per page</option><option value="large">4 large products per page</option><option value="list">Price list (about 24 per page)</option></select></label>
         <label class="chk"><input type="checkbox" name="inStock"> <span>Only products in stock</span></label>
         <label class="chk"><input type="checkbox" name="stockBadge"> <span>Show “In stock” label</span></label>
         <label class="chk"><input type="checkbox" name="contents" checked> <span>Contents page</span></label>
@@ -141,13 +187,18 @@ window.Catalog = (() => {
       onMount: ov => {
         ov.querySelector('.modal').style.width = 'min(1180px, 96vw)';
         const opts = () => { const d = UI.formData(ov); d.cats = [...ov.querySelectorAll('[data-c]')].filter(x => x.checked).map(x => x.dataset.c); return d; };
-        let timer; const render = () => { clearTimeout(timer); timer = setTimeout(() => { const o = opts(); if (!o.cats.length) { ov.querySelector('#cinfo').textContent = tr('Choose at least one category.'); return; } const r = build(o); ov.querySelector('#cprev').srcdoc = r.html; ov.querySelector('#cinfo').textContent = `${r.count} ${tr('products')} · ${r.pages} ${tr('pages')}`; }, 250); };
+        let timer; const render = () => { clearTimeout(timer); timer = setTimeout(() => { const o = opts(); if (!o.cats.length) { ov.querySelector('#cinfo').textContent = tr('Choose at least one category.'); return; } const r = build(o); const fr = ov.querySelector('#cprev'); const z = Math.min(1, (fr.clientWidth - 24) / 794); fr.srcdoc = z < 0.98 ? r.html.replace('</head>', `<style>body{zoom:${z.toFixed(3)}}</style></head>`) : r.html; ov.querySelector('#cinfo').textContent = `${r.count} ${tr('products')} · ${r.pages} ${tr('pages')}`; }, 250); };
         ov.querySelector('.cat-opts').addEventListener('input', render); ov.querySelector('.cat-opts').addEventListener('change', render);
         ov.querySelector('#allc').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = true); render(); };
         ov.querySelector('#nonec').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = false); render(); };
         ov._opts = opts; render();
       },
       actions: [{ label: 'Close', onClick: () => { } }, {
+        label: `${UI.icon('wa')} Send on WhatsApp`, cls: 'wa', onClick: ov => {
+          const o = ov._opts(); if (!o.cats.length) throw new Error(tr('Choose at least one category.'));
+          sendWa(o); return false;
+        }
+      }, {
         label: `${UI.icon('pdf')} Save catalog PDF`, cls: 'primary', onClick: async ov => {
           const o = ov._opts(); if (!o.cats.length) throw new Error(tr('Choose at least one category.'));
           const r = build(o);
@@ -155,6 +206,41 @@ window.Catalog = (() => {
           else { const w = window.open('', '_blank'); if (w) { w.document.write(r.html); w.document.close(); setTimeout(() => w.print(), 600); } }
           S.audit('catalog.export', `${r.count} products`);
           return false;
+        }
+      }]
+    });
+  }
+  function sendWa(o) {
+    const custs = DB.all("SELECT id, name, phone FROM partners WHERE type='customer' AND active=1 AND COALESCE(phone,'')<>'' ORDER BY name");
+    const plat = window.desktop && window.desktop.platform;
+    const msg = c => (I18N.lang === 'ar' ? tr('CATALOG_WA') : 'Hello {customer}, here is the {title} from {store}. Send us the codes of the items you need and we will prepare your order.\nPhone / WhatsApp: {phone}').replace('{customer}', c || tr('dear customer')).replace('{title}', o.title || tr('Product Catalog')).replace('{store}', S.setting('store_name')).replace('{phone}', S.setting('store_phone'));
+    UI.modal({ title: 'Send catalog on WhatsApp', body: `<div class="grid" style="gap:12px">
+      ${custs.length ? `<label class="field"><span>Customer</span><select class="input" name="cust"><option value="">Type a number below</option>${custs.map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.phone)}</option>`).join('')}</select></label>` : ''}
+      <label class="field"><span>WhatsApp number</span><input class="input" name="phone" placeholder="70 123 456" dir="ltr"></label>
+      <div class="muted" style="margin-top:-6px;font-size:12px" id="norm"></div>
+      <label class="field"><span>Message</span><textarea class="input" name="msg" rows="5" style="font-family:inherit">${esc(msg(''))}</textarea></label>
+      <div class="muted" style="font-size:12px">${plat === 'web' ? tr('The catalog PDF is prepared, then tap Share, choose WhatsApp and the customer.') : window.desktop && window.desktop.whatsappPdf ? tr('WhatsApp opens with the catalog PDF attached and the message as its caption. Press Send.') : tr('The catalog PDF is saved to “Hammoud Exports › Catalogs” and copied. In the chat press Ctrl+V or drag the file in, then press Send.')}</div>
+      <div class="err-msg"></div></div>`,
+      onMount: ov => {
+        const i = ov.querySelector('[name=phone]'), n = ov.querySelector('#norm'), m = ov.querySelector('[name=msg]'), c = ov.querySelector('[name=cust]');
+        const upd = () => n.textContent = i.value ? '→ +' + WA.normalize(i.value) : ''; i.oninput = upd;
+        if (c) c.onchange = () => { const x = custs.find(k => k.id === c.value); if (x) { i.value = x.phone; m.value = msg(x.name); } else m.value = msg(''); upd(); };
+      },
+      actions: [{ label: 'Cancel', onClick: () => { } }, {
+        label: `${UI.icon('wa')} Open WhatsApp`, cls: 'primary wa', onClick: async ov => {
+          const f = UI.formData(ov); const phone = WA.normalize(f.phone);
+          if (phone.length < 9) throw new Error(tr('Enter a valid phone number.'));
+          const r = build(o); const name = `${S.setting('store_name')} Catalog ${S.today()}`;
+          UI.toast(tr('Preparing PDF…'));
+          const file = await UI.savePdf(name, r.html, { auto: true, bleed: true, sub: 'Catalogs' });
+          if (window.desktop && window.desktop.whatsappPdf) UI.D(await window.desktop.whatsappPdf(phone, f.msg, file));
+          else if (window.desktop) {
+            if (file) { try { await window.desktop.clipFile(file); } catch (_) { } }
+            UI.D(await window.desktop.whatsapp(phone, f.msg, S.setting('wa_mode')));
+            if (file) setTimeout(() => window.desktop.showFile(file), 1200);
+            UI.toast(tr('WhatsApp opened. Attach the PDF in the chat (Ctrl+V or drag) and press Send.'), 'ok');
+          } else window.open(`https://wa.me/${phone}?text=${encodeURIComponent(f.msg)}`, '_blank', 'noopener');
+          S.audit('catalog.whatsapp', `${r.count} products → +${phone}`);
         }
       }]
     });

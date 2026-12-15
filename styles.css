@@ -172,6 +172,7 @@ label.chk{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
 label.chk input{width:16px;height:16px;accent-color:var(--brand)}
 .btn.wa{background:#1FA855;border-color:#1FA855;color:#fff}.btn.wa:hover{background:#178c46}
 .cat-wrap{display:grid;grid-template-columns:270px 1fr;gap:16px;align-items:start}
+@media (max-width:760px){.cat-wrap{display:block}.cat-wrap #cprev{height:58vh!important;margin-top:14px}}
 .cat-list{max-height:190px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:grid;gap:6px;margin-top:4px}
 .cat-list small{margin-inline-start:auto}
 .cat-opts a{color:var(--brand)}
@@ -196,6 +197,7 @@ html.touch .prod{min-height:96px}
 html.touch .t td{padding-top:12px;padding-bottom:12px}
 html.touch .chip{min-height:38px;padding-inline:14px}
 html.touch .modal{max-height:calc(100vh - 24px)}
+html.touch .modal{display:flex;flex-direction:column}html.touch .modal-b{flex:1 1 auto;min-height:0;overflow:auto}
 html.touch .modal-b{-webkit-overflow-scrolling:touch}
 html.touch button,html.touch .nav a,html.touch .chip,html.touch .prod{user-select:none;-webkit-user-select:none}
 html.touch *:hover{transition:none}
