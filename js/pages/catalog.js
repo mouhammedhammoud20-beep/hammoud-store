@@ -62,7 +62,7 @@ window.Catalog = (() => {
   function build(o) {
     const ar = I18N.lang === 'ar';
     const list = products(o);
-    const per = o.size === 'large' ? 4 : 9;
+    const per = o.size === 'large' ? 6 : 12;
     const groups = []; list.forEach(p => { const g = groups[groups.length - 1]; const name = p.category || tr('Other products'); if (g && g.name === name) g.items.push(p); else groups.push({ name, items: [p] }); });
     const st = k => esc(S.setting(k)); const year = new Date().getFullYear();
     const logoW = S.setting('logo') || BRAND.stackedWhite, logoH = S.setting('logo') || BRAND.horizontal;
@@ -75,19 +75,18 @@ window.Catalog = (() => {
         if (i === 0) toc.push({ name: g.name, count: g.items.length, page: pageNo, n: gi + 1 });
         const first = i === 0;
         pages.push(`<section class="page inner"><header><img src="${logoH}" alt=""><div class="crumb"><span class="num">${String(gi + 1).padStart(2, '0')}</span>${esc(g.name)}</div></header>
-          ${first ? `<div class="sect"><div class="big">${String(gi + 1).padStart(2, '0')}</div><div><h2>${esc(g.name)}</h2><p>${g.items.length} ${tr('products')}</p></div></div>` : ''}
-          <div class="grid ${o.size === 'large' ? 'g2' : 'g3'} ${first ? 'short' : ''}">${g.items.slice(i, i + per).map(p => card(p, o, ar)).join('')}</div>
+          <div class="grid rows ${o.size === 'large' ? 'rl' : ''}">${g.items.slice(i, i + per).map(p => card(p, o, ar)).join('')}</div>
           <footer><span>${st('store_name')} · <bdi dir="ltr">${st('store_phone')}</bdi></span><span>${tr('Catalog')} ${year}</span><span class="pg">${pageNo}</span></footer></section>`);
       }
     });
     const cover = `<section class="page cover"><div class="bricks"></div><div class="cv-top"><span>${tr('Product Catalog')}</span><span>${year}</span></div>
-      <div class="cv-mid"><img src="${logoW}" alt=""><div class="cv-line"></div><h1>${esc(o.title || tr('Product Catalog'))}</h1><p>${st('store_tagline')}</p></div>
+      <div class="cv-mid"><img src="${logoH}" alt=""><div class="cv-line"></div><h1>${esc(o.title || tr('Product Catalog'))}</h1><p>${st('store_tagline')}</p></div>
       <div class="cv-bot"><div><b>${list.length}</b> ${tr('products')}</div><div><b>${groups.length}</b> ${tr('categories')}</div><div class="cv-ct"><bdi dir="ltr">${st('store_phone')}</bdi><br>${st('store_address')}</div></div></section>`;
     const contents = o.contents ? `<section class="page inner"><header><img src="${logoH}" alt=""><div class="crumb">${tr('Contents')}</div></header>
       <div class="toc-h"><h2>${tr('Contents')}</h2><p>${esc(o.title || tr('Product Catalog'))} · ${year}</p></div>
       <ol class="toc">${toc.map(t => `<li><span class="tn">${String(t.n).padStart(2, '0')}</span><span class="tt">${esc(t.name)}<small>${t.count} ${tr('products')}</small></span><span class="dots"></span><span class="tp">${t.page}</span></li>`).join('')}</ol>
       <footer><span>${st('store_name')} · <bdi dir="ltr">${st('store_phone')}</bdi></span><span>${tr('Catalog')} ${year}</span><span class="pg">2</span></footer></section>` : '';
-    const back = `<section class="page back"><div class="bricks"></div><div class="bk"><img src="${logoW}" alt=""><h2>${tr('Visit us or get in touch')}</h2>
+    const back = `<section class="page back"><div class="bricks"></div><div class="bk"><img src="${logoH}" alt=""><h2>${tr('Visit us or get in touch')}</h2>
       <div class="bk-rows"><div><small>${tr('Phone / WhatsApp')}</small><b dir="ltr"><bdi dir="ltr">${st('store_phone')}</bdi></b></div><div><small>${tr('Address')}</small><b>${st('store_address')}</b></div></div>
       <p class="fine">${o.price !== 'none' ? tr('Prices in USD, subject to change without notice.') + ' ' : ''}${tr('Colours may vary slightly from the photos.')} ${tr('Issued on')} ${UI.fdate(S.today())}.</p></div></section>`;
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(o.title || 'Catalog')}</title><style>${CSS}</style></head><body>${cover}${contents}${pages.join('')}${back}</body></html>`;
@@ -168,7 +167,30 @@ window.Catalog = (() => {
   .lf span{display:inline-flex;align-items:center;gap:1mm;font-size:6.8pt;background:#F1F4F6;border-radius:2px;padding:.3mm 1.3mm;margin-inline-end:1mm;white-space:nowrap}
   .lu{width:12mm;font-size:7.5pt;color:#6B7580}
   .lp{width:20mm;text-align:end!important;font-weight:700;white-space:nowrap;font-size:9.5pt}.lp.ws{color:#1679B4;font-size:8.5pt}
-  .ls{width:16mm;text-align:end}.ls i{font-style:normal;font-size:6.5pt;font-weight:700;text-transform:uppercase;color:#8A9097}.ls i.ok{color:#1679B4}`;
+  .ls{width:16mm;text-align:end}.ls i{font-style:normal;font-size:6.5pt;font-weight:700;text-transform:uppercase;color:#8A9097}.ls i.ok{color:#1679B4}
+  .cover,.back{background:#fff;color:#1b1f23}
+  .bricks{display:none}
+  .cover:after{height:3mm;background:#1679B4}
+  .cv-top{left:22mm;right:22mm;color:#8A9097;border-bottom:1px solid #E3E7EB;padding-bottom:4mm}
+  .cv-mid{text-align:start;left:22mm;right:22mm;top:78mm}
+  .cv-mid img{height:auto;width:auto;max-height:26mm;max-width:105mm;object-fit:contain;object-position:left;display:block}
+  .cv-line{margin:16mm 0 10mm;width:16mm;height:2px;background:#1b1f23}
+  .cv-mid h1{font-size:46pt;font-weight:200;letter-spacing:-.01em}.cv-mid p{color:#6B7580}
+  .cv-bot{left:22mm;right:22mm;color:#6B7580}.cv-bot b{color:#1b1f23;font-weight:300;font-size:26pt}
+  [dir=rtl] .cv-mid img{object-position:right}
+  .bk img{height:auto;max-height:24mm;max-width:100mm}.bk h2{color:#1b1f23}.fine{color:#8A9097}.bk-rows b{color:#1b1f23}
+  header{border-bottom:1px solid #1b1f23}
+  footer .pg{background:none;color:#1b1f23;border:1px solid #1b1f23}
+  .grid.rows{grid-template-columns:repeat(2,1fr);grid-auto-rows:38mm;gap:3mm 7mm;margin:6mm 14mm 0}
+  .rows .card{flex-direction:row;border:none;border-bottom:1px solid #E3E7EB;border-radius:0;background:none;overflow:visible}
+  .rows .ph{flex:0 0 29mm;width:29mm;height:29mm;align-self:center;border-radius:1.5mm;background:#F5F7F9;padding:2mm}
+  .rows .tag{top:1.2mm;inset-inline-start:1.2mm;font-size:5.5pt;padding:.5px 3px}
+  .rows .cb{border:none;flex:1;min-width:0;padding:0 0 0 4mm;display:flex;flex-direction:column;justify-content:center}
+  [dir=rtl] .rows .cb{padding:0 4mm 0 0}
+  .rows .n1{font-size:9pt}.rows .price{margin-top:1.4mm}.rows .price b{font-size:11pt;font-weight:600}
+  .grid.rows.rl{grid-auto-rows:78mm}.rl .ph{flex:0 0 52mm;width:52mm;height:52mm;padding:4mm}
+  .rl .n1{font-size:12pt}.rl .price b{font-size:15pt}
+`;
 
   function open() {
     const cats = DB.all(`SELECT COALESCE(c.id,'') id, COALESCE(c.name,'') name, COUNT(*) n FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 GROUP BY c.id ORDER BY c.name IS NULL, c.name`);
@@ -176,7 +198,7 @@ window.Catalog = (() => {
     UI.modal({ title: 'Product catalog', wide: true, body: `<div class="cat-wrap"><div class="cat-opts grid" style="gap:12px">
         <label class="field"><span>Title on the cover</span><input class="input" name="title" value="${esc(tr('Product Catalog'))}"></label>
         <label class="field"><span>Prices</span><select class="input" name="price"><option value="retail">Retail price</option>${canW ? '<option value="wholesale">Wholesale price</option><option value="both">Retail and wholesale</option>' : ''}<option value="none">No prices</option></select></label>
-        <label class="field"><span>Layout</span><select class="input" name="size"><option value="normal">9 products per page</option><option value="large">4 large products per page</option><option value="list">Price list (about 24 per page)</option></select></label>
+        <label class="field"><span>Layout</span><select class="input" name="size"><option value="normal">12 products per page</option><option value="large">6 large products per page</option><option value="list">Price list (about 24 per page)</option></select></label>
         <label class="chk"><input type="checkbox" name="inStock"> <span>Only products in stock</span></label>
         <label class="chk"><input type="checkbox" name="stockBadge"> <span>Show “In stock” label</span></label>
         <label class="chk"><input type="checkbox" name="contents" checked> <span>Contents page</span></label>
