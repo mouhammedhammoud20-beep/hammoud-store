@@ -274,6 +274,7 @@ window.I18N = (function () {
  "Layout": "التنسيق",
  "10 products per page": "10 منتجات في الصفحة",
  "6 large products per page": "6 منتجات كبيرة في الصفحة",
+ "Show product photos": "إظهار صور المنتجات",
  "Olive": "زيتي",
  "Import photos": "استيراد الصور",
  "This is not a photo pack.": "هذا ليس ملف صور.",

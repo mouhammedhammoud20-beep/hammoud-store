@@ -131,7 +131,7 @@ window.Catalog = (() => {
     const back = `<section class="page back"><div class="bricks"></div><div class="bk"><img src="${logoH}" alt=""><h2>${tr('Visit us or get in touch')}</h2>
       <div class="bk-rows"><div><small>${tr('Phone / WhatsApp')}</small><b dir="ltr"><bdi dir="ltr">${st('store_phone')}</bdi></b></div><div><small>${tr('Address')}</small><b>${st('store_address')}</b></div></div>
       <p class="fine">${o.price !== 'none' ? tr('Prices in USD, subject to change without notice.') + ' ' : ''}${tr('Colours may vary slightly from the photos.')} ${tr('Issued on')} ${UI.fdate(S.today())}.</p></div></section>`;
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(o.title || 'Catalog')}</title><style>${CSS}</style></head><body>${cover}${contents}${pages.join('')}${back}</body></html>`;
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(o.title || 'Catalog')}</title><style>${CSS}</style></head><body${o.photos ? '' : ' class="nophoto"'}>${cover}${contents}${pages.join('')}${back}</body></html>`;
     return { html: I18N.translateHtml(html), count: all.length, pages: pages.length + 2 + (o.contents ? 1 : 0) };
   }
 
@@ -240,6 +240,7 @@ window.Catalog = (() => {
   .ln .tools{position:static;display:inline-flex;margin-inline-start:3mm;vertical-align:middle}
   @media (hover:none){.tools button{opacity:.75}}
   @media print{.tools{display:none!important}}
+  .nophoto .ph{display:none!important}.nophoto .rl .cb{padding-inline-start:0}
   .grid.rows{grid-template-columns:minmax(0,1fr)}.grid.rows.rl{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.rows .card,.grid.rows .cb,.grid.rows .cb>*,.grid.rows .nm{min-width:0}.grid.rows .n1,.grid.rows .n2,.grid.rows .facts{overflow-wrap:anywhere}.grid.rows .price{flex-shrink:0}
   .grid.rows.rl{grid-template-columns:repeat(2,1fr);grid-auto-rows:78mm;gap:3mm 7mm}.rl .card{align-items:flex-start}.rl .cb{flex-direction:column;align-items:stretch;gap:0;padding:0 0 0 4mm;justify-content:center}.rl .cb .code,.rl .cb .facts,.rl .cb .price{flex:0 0 auto}.rl .cb .price{align-items:flex-start;margin-top:2mm}.rl .cb .facts{margin-top:1.6mm}.rl .cb .n1{-webkit-line-clamp:2;flex:0 0 auto}.rl .tag{display:block}.rl .ph{flex:0 0 52mm;width:52mm;height:52mm;padding:4mm}
   .rl .n1{font-size:12pt}.rl .price b{font-size:15pt}
@@ -302,14 +303,21 @@ window.Catalog = (() => {
         <label class="chk"><input type="checkbox" name="inStock"> <span>Only products in stock</span></label>
         <label class="chk"><input type="checkbox" name="stockBadge"> <span>Show “In stock” label</span></label>
         <label class="chk"><input type="checkbox" name="contents" checked> <span>Contents page</span></label>
+        <label class="chk"><input type="checkbox" name="photos"> <span>${esc(tr('Show product photos'))}</span></label>
         <div class="field"><span>Categories <a href="#" id="allc" style="font-weight:400">all</a> · <a href="#" id="nonec" style="font-weight:400">none</a></span>
           <div class="cat-list">${cats.map(c => `<label class="chk"><input type="checkbox" data-c="${esc(c.id)}" checked> <span>${esc(c.name || tr('Other products'))}</span> <small class="muted">${c.n}</small></label>`).join('')}</div></div>
         <div class="muted" id="cinfo" style="font-size:12px"></div><div class="err-msg"></div>
       </div><iframe id="cprev" title="Catalog preview" style="width:100%;height:68vh;border:1px solid var(--border);border-radius:8px;background:#888"></iframe></div>`,
       onMount: ov => {
-        ov._excl = new Set(); ov.querySelector('.modal').style.width = 'min(1180px, 96vw)';
+        // the last catalogue settings and the rows removed with ✕ are kept for next time
+        let saved = {}; try { saved = JSON.parse(S.setting('catalog_prefs') || '{}') || {}; } catch (e) { saved = {}; }
+        ov._excl = new Set(saved.excl || []); ov.querySelector('.modal').style.width = 'min(1180px, 96vw)';
+        ['title', 'price', 'size'].forEach(k => { const i = ov.querySelector(`[name=${k}]`); if (i && saved[k] != null && (k !== 'price' || [...i.options].some(o => o.value === saved[k]))) i.value = saved[k]; });
+        ['inStock', 'stockBadge', 'contents', 'photos'].forEach(k => { const i = ov.querySelector(`[name=${k}]`); if (i && saved[k] != null) i.checked = !!saved[k] && saved[k] !== 'false'; });
+        if (Array.isArray(saved.cats)) { const on = new Set(saved.cats), known = new Set(saved.allCats || []); ov.querySelectorAll('[data-c]').forEach(x => { if (known.has(x.dataset.c)) x.checked = on.has(x.dataset.c); }); }
+        const keep = o => { try { S.setSetting('catalog_prefs', JSON.stringify({ title: o.title, price: o.price, size: o.size, inStock: !!o.inStock, stockBadge: !!o.stockBadge, contents: !!o.contents, photos: !!o.photos, cats: o.cats, allCats: [...ov.querySelectorAll('[data-c]')].map(x => x.dataset.c), excl: [...ov._excl] })); } catch (e) { console.warn(e); } };
         const opts = () => { const d = UI.formData(ov); d.cats = [...ov.querySelectorAll('[data-c]')].filter(x => x.checked).map(x => x.dataset.c); d.excl = [...ov._excl]; return d; };
-        let timer; const render = () => { clearTimeout(timer); timer = setTimeout(() => { const o = opts(); if (!o.cats.length) { ov.querySelector('#cinfo').textContent = tr('Choose at least one category.'); return; } o.preview = true; const r = build(o); const fr = ov.querySelector('#cprev'); const z = Math.min(1, (fr.clientWidth - 24) / 794); fr.srcdoc = z < 0.98 ? r.html.replace('</head>', `<style>body{zoom:${z.toFixed(3)}}</style></head>`) : r.html; ov.querySelector('#cinfo').innerHTML = `${r.count} ${esc(tr('products'))} · ${r.pages} ${esc(tr('pages'))}${ov._excl.size ? ` · ${ov._excl.size} ${esc(tr('removed'))} <a href="#" id="rst">${esc(tr('Restore'))}</a>` : ''}`; const rst = ov.querySelector('#rst'); if (rst) rst.onclick = e => { e.preventDefault(); ov._excl.clear(); render(); }; }, 250); };
+        let timer; const render = () => { clearTimeout(timer); timer = setTimeout(() => { const o = opts(); keep(o); if (!o.cats.length) { ov.querySelector('#cinfo').textContent = tr('Choose at least one category.'); return; } o.preview = true; const r = build(o); const fr = ov.querySelector('#cprev'); const z = Math.min(1, (fr.clientWidth - 24) / 794); fr.srcdoc = z < 0.98 ? r.html.replace('</head>', `<style>body{zoom:${z.toFixed(3)}}</style></head>`) : r.html; ov.querySelector('#cinfo').innerHTML = `${r.count} ${esc(tr('products'))} · ${r.pages} ${esc(tr('pages'))}${ov._excl.size ? ` · ${ov._excl.size} ${esc(tr('removed'))} <a href="#" id="rst">${esc(tr('Restore'))}</a>` : ''}`; const rst = ov.querySelector('#rst'); if (rst) rst.onclick = e => { e.preventDefault(); ov._excl.clear(); render(); }; }, 250); };
         ov.querySelector('.cat-opts').addEventListener('input', render); ov.querySelector('.cat-opts').addEventListener('change', render);
         ov.querySelector('#allc').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = true); render(); };
         ov.querySelector('#nonec').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = false); render(); };
