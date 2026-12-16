@@ -22,6 +22,15 @@ const ArabicNames = (() => {
     ['ASAFINE 6MM 400 PCS', 'اسفين 6مم 400 حبه'],
     ['GHAL ABO SHANAB', 'غال أبو شنب'],
     ['GHAL 2000', 'غال 2000'],
+    ['Efel ared', 'قفل أرضي'],
+    ['Efel ared 8', 'قفل أرضي'],
+    ['Efel tempered janab', 'قفل سيكوريت جانبي'],
+    ['RAS TEMPERED GLASS', 'رأس سيكوريت'],
+    ['ZINED L TEMPERED GLASS', 'زناد L سيكوريت'],
+    ['DOUBLE X TEMPERED GLASS', 'دبل إكس سيكوريت'],
+    ['Kaeeb tempered glass', 'كعب زجاج سيكوريت'],
+    ['SHAFRAT HARDEN', 'شفرات هاردن'],
+    ['VANTOUS HARDEN', 'فانتوز هاردن'],
     ['BERGHI ASKARI 3.9*11', 'برغي عسكري 3.9*11'], ['BERGHE ASFAR 100*5', 'برغي أصفر 100*5'], ['BERGHE ASFAR 50*5', 'برغي أصفر 50*5'], ['BERGHI ASFAR 70*5', 'برغي أصفر 70*5'],
     ['berghe ras rishe 8*1/2', 'برغي رأس ريشة 8*1/2'],
     ['RISHE 4MM', 'ريشة 4 مم'], ['RISHE 5MM', 'ريشة 5 مم'], ['RISHE 6 MM', 'ريشة 6 مم'], ['RISHE 8 MM', 'ريشة 8 مم'], ['RISHE 10 MM', 'ريشة 10 مم'], ['RISHE SDS 6MM', 'ريشة SDS 6 مم'],
@@ -58,7 +67,7 @@ const ArabicNames = (() => {
     ['KAWETSHOUK CADRE 2000', 'كاوتشوك كادر 2000'], ['KAWETSHOUK DARFE 2000', 'كاوتشوك درفة 2000'], ['KAWETSHOUK MONKHOL 4.5', 'كاوتشوك منخل 4.5']
   ];
   // Products the owner asked to leave out of the catalogue (they stay in Inventory)
-  const HIDE = new Set(['Berghe 3/16 * 3/8', 'APHISE 2000', 'MONKHOL FIBER 120 RMEDE'].map(x => String(x).toLowerCase().replace(/[^a-z0-9*.]+/g, '')));
+  const HIDE = new Set(['Berghe 3/16 * 3/8', 'APHISE 2000', 'MONKHOL FIBER 120 RMEDE', 'KAAB TEMPERED GLASS'].map(x => String(x).toLowerCase().replace(/[^a-z0-9*.]+/g, '')));
   const hidden = p => { const n = String(p.name || '').toLowerCase(); return HIDE.has(n.replace(/[^a-z0-9*.]+/g, '')) || (/\bmonkhol\b/.test(n) && /\bfalet\b/.test(n)); };   // MONKHOL FALET: only the fiber ones are shown
   // Arabic names whose products show as one row even without colours (labels come from the English names)
   const MERGE = new Set(['غال 7.5'].map(x => x.replace(/\s+/g, '')));
@@ -82,6 +91,25 @@ const ArabicNames = (() => {
     if (!S.setting('olive_v1')) {   // the colour "Wood 2005" is called Olive now (colour only, names stay)
       DB.all("SELECT id FROM products WHERE lower(trim(COALESCE(color,''))) IN ('wood 2005','wood2005','2005')").forEach(p => DB.update('products', p.id, { color: 'Olive' }));
       S.setSetting('olive_v1', '1');
+    }
+    if (!S.setting('tempered_v1')) {   // every pss / sss / tempered item goes in one category: Tempered Glass Accessories
+      const NAME = 'Tempered Glass Accessories';
+      let cat = DB.one('SELECT id, name FROM categories WHERE name=?', [NAME]) || DB.one("SELECT id, name FROM categories WHERE lower(name) LIKE '%tempered%' ORDER BY name='Tempered Glass Fittings' DESC LIMIT 1");
+      if (!cat) cat = { id: DB.insert('categories', { name: NAME }), name: NAME };
+      else if (cat.name !== NAME && !DB.one('SELECT id FROM categories WHERE name=?', [NAME])) DB.update('categories', cat.id, { name: NAME });
+      const cid = cat.id || DB.val('SELECT id FROM categories WHERE name=?', [NAME]);
+      DB.all('SELECT id, name, category_id FROM products').forEach(p => { if ((/\b(pss|sss)\b/i.test(p.name) || /tempered/i.test(p.name)) && p.category_id !== cid) DB.update('products', p.id, { category_id: cid }); });
+      S.setSetting('tempered_v1', '1');
+    }
+    if (!S.setting('efel_ared_price_v1')) {   // Efel ared (both finishes) sells at $9
+      DB.all('SELECT id, name, price FROM products').forEach(p => { if (/^\s*efel\s+ared\b/i.test(p.name) && +p.price !== 9) DB.update('products', p.id, { price: 9 }); });
+      S.setSetting('efel_ared_price_v1', '1');
+    }
+    if (!S.setting('rivets_v1')) {   // rivets and the ASFAR screws are listed with Screws & Fasteners
+      const to = DB.val("SELECT id FROM categories WHERE lower(name) LIKE 'screws%' ORDER BY name LIMIT 1");
+      const from = DB.val("SELECT id FROM categories WHERE lower(name)='rivets'");
+      if (to) DB.all('SELECT id, name, category_id FROM products').forEach(p => { if ((from && p.category_id === from) || /\b(tebshim|rivets?)\b/i.test(p.name) || /^\s*berghi?e?\s+asfar\b/i.test(p.name)) { if (p.category_id !== to) DB.update('products', p.id, { category_id: to }); } });
+      S.setSetting('rivets_v1', '1');
     }
     if (S.setting('arabic_names_v1')) return 0;
     let n = 0;

@@ -1,7 +1,7 @@
 /* Product catalog: a designed, print-ready A4 PDF built from the inventory (cover, contents, category sections, back cover). */
 window.Catalog = (() => {
   const { esc } = UI;
-  const COLORS = { white: '#F7F7F5', black: '#1B1B1B', silver: '#C9CDD2', 'mat silver': '#B9BEC4', grey: '#8A9097', gray: '#8A9097', anthracite: '#3A3F44', gold: '#C9A13B', olive: '#556B2F', champagne: '#D8C39A', bronze: '#8C6239', brown: '#6B4A2E', wood: '#9C6B3F', inox: '#B7BCC1', chrome: '#D9DDE1', red: '#C0392B', blue: '#1679B4', green: '#2E8B57', ivory: '#EFE8D6', beige: '#D9C7A7',
+  const COLORS = { white: '#F7F7F5', black: '#1B1B1B', silver: '#C9CDD2', 'mat silver': '#B9BEC4', grey: '#8A9097', gray: '#8A9097', anthracite: '#3A3F44', gold: '#C9A13B', olive: '#556B2F', 'shiny stainless': '#E3E6E9', 'matt stainless': '#A3A8AD', champagne: '#D8C39A', bronze: '#8C6239', brown: '#6B4A2E', wood: '#9C6B3F', inox: '#B7BCC1', chrome: '#D9DDE1', red: '#C0392B', blue: '#1679B4', green: '#2E8B57', ivory: '#EFE8D6', beige: '#D9C7A7',
     'أبيض': '#F7F7F5', 'أسود': '#1B1B1B', 'فضي': '#C9CDD2', 'ذهبي': '#C9A13B', 'برونز': '#8C6239', 'بني': '#6B4A2E', 'رمادي': '#8A9097' };
   const swatch = c => { if (!c) return ''; const k = String(c).toLowerCase().trim(); const hex = COLORS[k] || Object.entries(COLORS).find(([n]) => k.includes(n))?.[1]; return hex ? `<i class="sw" style="background:${hex}"></i>` : ''; };
   const tr = s => I18N.tr(s);
@@ -14,7 +14,9 @@ window.Catalog = (() => {
     if (o.inStock) where.push('p.qty>0');
     const ex = new Set(o.excl || []);
     return DB.all(`SELECT p.*, COALESCE(c.name,'') category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where.join(' AND ')} ORDER BY category='', category, p.name`, args).filter(r => !ex.has(r.id) && !(typeof ArabicNames !== 'undefined' && ArabicNames.hidden && ArabicNames.hidden(r)))
-      .map(r => { if (!r.name_ar && typeof ArabicNames !== 'undefined') { try { const a = ArabicNames.lookup(r); if (a) r.name_ar = a; } catch (e) {} } return r; });   // known Arabic names show even before sync brings them
+      .map(r => { if (/^\s*screws/i.test(r.category || '') && /^\s*berghi?e?\b/i.test(r.name || '')) { r._frac = 0.2; r.price = S.r2((+r.price || 0) * 0.2); if (r.wholesale_price) r.wholesale_price = S.r2(+r.wholesale_price * 0.2); }   // screws are priced per 0.2 box
+        if (!r.color) { const f = String(r.name || '').match(/\b(pss|sss)\b/i); if (f) { r.color = f[1].toLowerCase() === 'pss' ? 'Shiny stainless' : 'Matt stainless'; r.name = String(r.name).replace(/\s*\b(pss|sss)\b\s*/i, ' ').replace(/\s+/g, ' ').trim(); } }   // pss / sss are finishes: one row, two finishes
+        if (!r.name_ar && typeof ArabicNames !== 'undefined') { try { const a = ArabicNames.lookup(r); if (a) r.name_ar = a; } catch (e) {} } return r; });   // known Arabic names show even before sync brings them
   }
 
 
@@ -27,7 +29,7 @@ window.Catalog = (() => {
     .replace(/(^|[^A-Za-z0-9.])(\d+(?:\.\d+)?)(?![A-Za-z0-9.])/g, (m, a, n) => a + AR_D(n));   // codes like R19 stay as they are
   const reEsc = x => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // other spellings of the same colour used in product names
-  const ALIAS = { grey: ['gray', 'gris', 'rmede'], black: ['aswad', 'noir'], white: ['abyad', 'blanc'], silver: ['fodde'], beige: ['beij'], valencia: ['valancia'], 'wood 2005': ['2005'], olive: ['wood 2005', 'wood2005', '2005'] };
+  const ALIAS = { grey: ['gray', 'gris', 'rmede'], black: ['aswad', 'noir'], white: ['abyad', 'blanc'], silver: ['fodde'], beige: ['beij'], valencia: ['valancia'], 'wood 2005': ['2005'], olive: ['wood 2005', 'wood2005', '2005'], 'shiny stainless': ['pss'], 'matt stainless': ['sss'] };
   function baseName(p) {
     let n = String(p.name || '');
     if (p.color) [p.color, ...(ALIAS[String(p.color).toLowerCase()] || [])].forEach(c => { n = n.replace(new RegExp('(^|[\\s/(\\-])' + reEsc(c) + '(?=$|[\\s/)\\-])', 'gi'), ' '); });
@@ -47,6 +49,7 @@ window.Catalog = (() => {
         const im = p.variants.find(v => v.image); if (im) p.image = im.image; const cnt = {}; p.variants.forEach(v => { const b = baseName(v) || v.name; cnt[b] = (cnt[b] || 0) + 1; }); p.name = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0]; if (p._pre) p.name = p._pre; p.qty = p.variants.reduce((a, v) => a + (v.qty || 0), 0); } } });
     return out;
   }
+  const unitOf = p => p._frac ? `${p._frac} ${tr('box')}` : tr(p.unit || 'pcs');
   const idsOf = p => (p.variants || [p]).map(v => v.id).join(',');
   const tools = (o, p) => o.preview ? `<span class="tools" data-ids="${idsOf(p)}"><button type="button" data-act="edit" title="${esc(tr('Edit'))}">✎</button><button type="button" data-act="del" title="${esc(tr('Remove from catalog'))}">✕</button></span>` : '';
   const countOf = p => p.variants ? p.variants.length : 1;
@@ -60,7 +63,7 @@ window.Catalog = (() => {
     let attrs = {}; try { attrs = JSON.parse(p.attrs || '{}'); } catch (_) { }
     S.customFields().forEach(f => { if (attrs[f.key] != null && attrs[f.key] !== '') facts.push(`${esc(f.label)}: ${esc(attrs[f.key])}`); });
     const price = [];
-    if ((o.price === 'retail' || o.price === 'both') && priceOf(p, 'price')) price.push(`<b>${priceOf(p, 'price')}</b><small>/ ${esc(tr(p.unit || 'pcs'))}</small>`);
+    if ((o.price === 'retail' || o.price === 'both') && priceOf(p, 'price')) price.push(`<b>${priceOf(p, 'price')}</b><small>/ ${esc(unitOf(p))}</small>`);
     if ((o.price === 'wholesale' || o.price === 'both') && priceOf(p, 'wholesale_price')) price.push(`<span class="ws">${o.price === 'both' ? `<em>Wholesale</em> ` : ''}${priceOf(p, 'wholesale_price')}</span>`);
     return `<div class="card"><div class="ph">${p.image ? `<img src="${esc(UI.imgSrc(p.image))}" alt="">` : `<img class="ghost" src="${BRAND.mark}" alt="">`}
       ${o.stockBadge ? (p.qty > 0 ? '<span class="tag ok">In stock</span>' : '<span class="tag">On order</span>') : ''}</div>
@@ -78,7 +81,7 @@ window.Catalog = (() => {
     if ((o.price === 'wholesale' || o.price === 'both')) pr.push(`<td class="lp ws">${priceOf(p, 'wholesale_price') || '—'}</td>`);
     return `<tr><td class="lt">${p.image ? `<img src="${esc(UI.imgSrc(p.image))}" alt="">` : ''}</td><td class="lc">${codeOf(p)}</td>
       <td class="ln"><b>${esc(n1)}</b>${tools(o, p)}${n2 ? `<small dir="auto">${esc(n2)}</small>` : ''}</td><td class="lf">${facts.map(f => f.startsWith('<span>') ? f : `<span>${f}</span>`).join('')}</td>
-      <td class="lu">${esc(tr(p.unit || 'pcs'))}</td>${pr.join('')}${o.stockBadge ? `<td class="ls">${p.qty > 0 ? `<i class="ok">${tr('In stock')}</i>` : `<i>${tr('On order')}</i>`}</td>` : ''}</tr>`;
+      <td class="lu">${esc(unitOf(p))}</td>${pr.join('')}${o.stockBadge ? `<td class="ls">${p.qty > 0 ? `<i class="ok">${tr('In stock')}</i>` : `<i>${tr('On order')}</i>`}</td>` : ''}</tr>`;
   }
   const rowH = p => { const n = p.variants ? p.variants.length : 0; return Math.max(n > 6 ? 19 : n > 3 ? 15 : 10, p.name_ar ? 13 : 0); };
   function listPages(groups, o, ar, startPage, chrome) {
