@@ -21,6 +21,7 @@ window.App = (function () {
       if (window.desktop) window.APPINFO = await window.desktop.info();
       const fresh = await DB.init();
       if (fresh) await firstRun(); else loginScreen();
+      try { if (window.ArabicNames) { const n = ArabicNames.run(); if (n) console.log('Arabic names added:', n); } } catch (e) { console.warn(e); }
       if (window.Sync) Sync.start();
     } catch (e) { root.innerHTML = `<div class="empty" style="padding-top:30vh"><h2>Could not open the data file</h2><p>${esc(e.message)}</p></div>`; console.error(e); }
   }

@@ -10,48 +10,79 @@ window.Catalog = (() => {
     const where = ['p.active=1']; const args = [];
     if (o.cats.length) { where.push(`COALESCE(p.category_id,'') IN (${o.cats.map(() => '?').join(',')})`); args.push(...o.cats); }
     if (o.inStock) where.push('p.qty>0');
-    return DB.all(`SELECT p.*, COALESCE(c.name,'') category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where.join(' AND ')} ORDER BY category='', category, p.name`, args);
+    const ex = new Set(o.excl || []);
+    return DB.all(`SELECT p.*, COALESCE(c.name,'') category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where.join(' AND ')} ORDER BY category='', category, p.name`, args).filter(r => !ex.has(r.id));
   }
+
+
+  // Products that differ only by colour are shown once, with their colours listed
+  const reEsc = x => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // other spellings of the same colour used in product names
+  const ALIAS = { grey: ['gray', 'gris', 'rmede'], black: ['aswad', 'noir'], white: ['abyad', 'blanc'], silver: ['fodde'], beige: ['beij'], valencia: ['valancia'], 'wood 2005': ['2005'] };
+  function baseName(p) {
+    let n = String(p.name || '');
+    if (p.color) [p.color, ...(ALIAS[String(p.color).toLowerCase()] || [])].forEach(c => { n = n.replace(new RegExp('(^|[\\s/(\\-])' + reEsc(c) + '(?=$|[\\s/)\\-])', 'gi'), ' '); });
+    return n.replace(/[\s\/\-]+$/, '').replace(/\s+/g, ' ').trim();
+  }
+  const gkey = p => baseName(p).toLowerCase().replace(/[^a-z0-9*.؀-ۿ]+/g, '');
+  function groupColors(list) {
+    const map = new Map(), out = [];
+    list.forEach(p => {
+      if (!p.color) { out.push(p); return; }
+      const k = [p.category || '', gkey(p), S.dims(p) || '', p.brand || '', p.unit || ''].join('|');
+      const g = map.get(k);
+      if (g) g.variants.push(p); else { const first = Object.assign({}, p, { variants: [p], name: baseName(p) || p.name, name_ar: p.name_ar ? baseName({ name: p.name_ar, color: p.color }) : p.name_ar }); map.set(k, first); out.push(first); }
+    });
+    out.forEach(p => { if (p.variants) { if (p.variants.length < 2) { const v = p.variants[0]; Object.keys(p).forEach(k => delete p[k]); Object.assign(p, v); } else { const im = p.variants.find(v => v.image); if (im) p.image = im.image; p.qty = p.variants.reduce((a, v) => a + (v.qty || 0), 0); } } });
+    return out;
+  }
+  const idsOf = p => (p.variants || [p]).map(v => v.id).join(',');
+  const tools = (o, p) => o.preview ? `<span class="tools" data-ids="${idsOf(p)}"><button type="button" data-act="edit" title="${esc(tr('Edit'))}">✎</button><button type="button" data-act="del" title="${esc(tr('Remove from catalog'))}">✕</button></span>` : '';
+  const countOf = p => p.variants ? p.variants.length : 1;
+  function colorChips(p) { return p.variants ? p.variants.map(v => `<span>${swatch(v.color)}${esc(v.color)}</span>`).join('') : ''; }
+  function priceOf(p, key) { const v = (p.variants || [p]).map(x => +x[key] || 0).filter(x => x > 0); if (!v.length) return 0; const a = Math.min(...v), b = Math.max(...v); return a === b ? UI.money(a) : `${UI.money(a)}–${UI.money(b)}`; }
+  const codeOf = p => p.variants ? `${esc(p.variants[0].sku || '')}<small> +${p.variants.length - 1}</small>` : esc(p.sku || '');
 
   function card(p, o, ar) {
     const n1 = ar && p.name_ar ? p.name_ar : p.name, n2 = ar ? (p.name_ar ? p.name : '') : (p.name_ar || '');
-    const facts = [p.color ? `${swatch(p.color)}${esc(p.color)}` : '', S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : '', p.weight ? esc(p.weight) + ' kg' : ''].filter(Boolean);
+    const facts = [p.variants ? colorChips(p) : (p.color ? `${swatch(p.color)}${esc(p.color)}` : ''), S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : '', p.weight && !p.variants ? esc(p.weight) + ' kg' : ''].filter(Boolean);
     let attrs = {}; try { attrs = JSON.parse(p.attrs || '{}'); } catch (_) { }
     S.customFields().forEach(f => { if (attrs[f.key] != null && attrs[f.key] !== '') facts.push(`${esc(f.label)}: ${esc(attrs[f.key])}`); });
     const price = [];
-    if ((o.price === 'retail' || o.price === 'both') && p.price > 0) price.push(`<b>${UI.money(p.price)}</b><small>/ ${esc(tr(p.unit || 'pcs'))}</small>`);
-    if ((o.price === 'wholesale' || o.price === 'both') && p.wholesale_price > 0) price.push(`<span class="ws">${o.price === 'both' ? `<em>Wholesale</em> ` : ''}${UI.money(p.wholesale_price)}</span>`);
+    if ((o.price === 'retail' || o.price === 'both') && priceOf(p, 'price')) price.push(`<b>${priceOf(p, 'price')}</b><small>/ ${esc(tr(p.unit || 'pcs'))}</small>`);
+    if ((o.price === 'wholesale' || o.price === 'both') && priceOf(p, 'wholesale_price')) price.push(`<span class="ws">${o.price === 'both' ? `<em>Wholesale</em> ` : ''}${priceOf(p, 'wholesale_price')}</span>`);
     return `<div class="card"><div class="ph">${p.image ? `<img src="${esc(UI.imgSrc(p.image))}" alt="">` : `<img class="ghost" src="${BRAND.mark}" alt="">`}
       ${o.stockBadge ? (p.qty > 0 ? '<span class="tag ok">In stock</span>' : '<span class="tag">On order</span>') : ''}</div>
-      <div class="cb"><div class="code">${esc(p.sku || '')}</div><div class="n1">${esc(n1)}</div>${n2 ? `<div class="n2" dir="auto">${esc(n2)}</div>` : ''}
-      <div class="facts">${facts.map(f => `<span>${f}</span>`).join('')}</div>
-      ${price.length ? `<div class="price">${price.join('')}</div>` : ''}</div></div>`;
+      <div class="cb"><div class="code">${codeOf(p)}</div><div class="nm"><div class="n1">${esc(n1)}</div>${n2 ? `<div class="n2" dir="auto">${esc(n2)}</div>` : ''}</div>
+      <div class="facts">${facts.map(f => f.startsWith('<span>') ? f : `<span>${f}</span>`).join('')}</div>
+      ${price.length ? `<div class="price">${price.join('')}</div>` : ''}</div>${tools(o, p)}</div>`;
   }
 
   // One line of the price list
   function row(p, o, ar) {
     const n1 = ar && p.name_ar ? p.name_ar : p.name, n2 = ar ? (p.name_ar ? p.name : '') : (p.name_ar || '');
-    const facts = [p.color ? `${swatch(p.color)}${esc(p.color)}` : '', S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : ''].filter(Boolean);
+    const facts = [p.variants ? colorChips(p) : (p.color ? `${swatch(p.color)}${esc(p.color)}` : ''), S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : ''].filter(Boolean);
     const pr = [];
-    if ((o.price === 'retail' || o.price === 'both')) pr.push(`<td class="lp">${p.price > 0 ? UI.money(p.price) : '—'}</td>`);
-    if ((o.price === 'wholesale' || o.price === 'both')) pr.push(`<td class="lp ws">${p.wholesale_price > 0 ? UI.money(p.wholesale_price) : '—'}</td>`);
-    return `<tr><td class="lt">${p.image ? `<img src="${esc(UI.imgSrc(p.image))}" alt="">` : ''}</td><td class="lc">${esc(p.sku || '')}</td>
-      <td class="ln"><b>${esc(n1)}</b>${n2 ? `<small dir="auto">${esc(n2)}</small>` : ''}</td><td class="lf">${facts.map(f => `<span>${f}</span>`).join('')}</td>
+    if ((o.price === 'retail' || o.price === 'both')) pr.push(`<td class="lp">${priceOf(p, 'price') || '—'}</td>`);
+    if ((o.price === 'wholesale' || o.price === 'both')) pr.push(`<td class="lp ws">${priceOf(p, 'wholesale_price') || '—'}</td>`);
+    return `<tr><td class="lt">${p.image ? `<img src="${esc(UI.imgSrc(p.image))}" alt="">` : ''}</td><td class="lc">${codeOf(p)}</td>
+      <td class="ln"><b>${esc(n1)}</b>${tools(o, p)}${n2 ? `<small dir="auto">${esc(n2)}</small>` : ''}</td><td class="lf">${facts.map(f => f.startsWith('<span>') ? f : `<span>${f}</span>`).join('')}</td>
       <td class="lu">${esc(tr(p.unit || 'pcs'))}</td>${pr.join('')}${o.stockBadge ? `<td class="ls">${p.qty > 0 ? `<i class="ok">${tr('In stock')}</i>` : `<i>${tr('On order')}</i>`}</td>` : ''}</tr>`;
   }
+  const rowH = p => { const n = p.variants ? p.variants.length : 0; return Math.max(n > 6 ? 19 : n > 3 ? 15 : 10, p.name_ar ? 13 : 0); };
   function listPages(groups, o, ar, startPage, chrome) {
     // Page budget in mm: rows are 10mm, a category heading 11mm, the column titles 8mm
-    const BUDGET = 249, ROW = 10, HEAD = 11, TH = 8;
+    const BUDGET = 242, ROW = 10, HEAD = 11, TH = 8;
     const pages = []; const toc = []; let cur = null, used = 0, pageNo = startPage;
     const thead = `<thead><tr><th></th><th>${tr('Code')}</th><th>${tr('Product')}</th><th>${tr('Details')}</th><th>${tr('Unit')}</th>${o.price === 'retail' || o.price === 'both' ? `<th class="lp">${tr(o.price === 'both' ? 'Retail' : 'Price')}</th>` : ''}${o.price === 'wholesale' || o.price === 'both' ? `<th class="lp">${tr('Wholesale')}</th>` : ''}${o.stockBadge ? '<th></th>' : ''}</tr></thead>`;
     const cols = 5 + (o.price === 'both' ? 2 : o.price === 'none' ? 0 : 1) + (o.stockBadge ? 1 : 0);
     const newPage = gname => { cur = { rows: [], g: gname }; pages.push(cur); pageNo++; used = TH; };
     groups.forEach((g, gi) => {
       g.items.forEach((p, i) => {
-        const need = (i === 0 ? HEAD : 0) + ROW;
+        const RH = rowH(p), need = (i === 0 ? HEAD : 0) + RH;
         if (!cur || used + need > BUDGET || (i === 0 && used + HEAD + ROW * 2 > BUDGET && g.items.length > 1)) { newPage(g.name); if (i > 0) { cur.rows.push(`<tr class="lh"><td colspan="${cols}"><span class="num">${String(gi + 1).padStart(2, '0')}</span>${esc(g.name)} <small>${tr('continued')}</small></td></tr>`); used += HEAD; } }
-        if (i === 0) { toc.push({ name: g.name, count: g.items.length, page: pageNo, n: gi + 1 }); cur.rows.push(`<tr class="lh"><td colspan="${cols}"><span class="num">${String(gi + 1).padStart(2, '0')}</span>${esc(g.name)} <small>${g.items.length} ${tr('products')}</small></td></tr>`); used += HEAD; cur.g = cur.g || g.name; }
-        cur.rows.push(row(p, o, ar)); used += ROW;
+        if (i === 0) { toc.push({ name: g.name, count: g.count, page: pageNo, n: gi + 1 }); cur.rows.push(`<tr class="lh"><td colspan="${cols}"><span class="num">${String(gi + 1).padStart(2, '0')}</span>${esc(g.name)} <small>${g.items.length} ${tr('products')}</small></td></tr>`); used += HEAD; cur.g = cur.g || g.name; }
+        cur.rows.push(row(p, o, ar)); used += RH;
       });
     });
     return { toc, pages: pages.map((pg, i) => `<section class="page inner"><header><img src="${chrome.logoH}" alt=""><div class="crumb">${tr('Price list')}</div></header>
@@ -61,9 +92,9 @@ window.Catalog = (() => {
 
   function build(o) {
     const ar = I18N.lang === 'ar';
-    const list = products(o);
-    const per = o.size === 'large' ? 6 : 12;
-    const groups = []; list.forEach(p => { const g = groups[groups.length - 1]; const name = p.category || tr('Other products'); if (g && g.name === name) g.items.push(p); else groups.push({ name, items: [p] }); });
+    const all = products(o); const list = groupColors(all);
+    const per = o.size === 'large' ? 6 : 10;
+    const groups = []; list.forEach(p => { const g = groups[groups.length - 1]; const name = p.category || tr('Other products'); if (g && g.name === name) { g.items.push(p); g.count += countOf(p); } else groups.push({ name, items: [p], count: countOf(p) }); });
     const st = k => esc(S.setting(k)); const year = new Date().getFullYear();
     const logoW = S.setting('logo') || BRAND.stackedWhite, logoH = S.setting('logo') || BRAND.horizontal;
     let pages = []; let pageNo = 1 + (o.contents ? 1 : 0);
@@ -72,7 +103,7 @@ window.Catalog = (() => {
     else groups.forEach((g, gi) => {
       for (let i = 0; i < g.items.length; i += per) {
         pageNo++;
-        if (i === 0) toc.push({ name: g.name, count: g.items.length, page: pageNo, n: gi + 1 });
+        if (i === 0) toc.push({ name: g.name, count: g.count, page: pageNo, n: gi + 1 });
         const first = i === 0;
         pages.push(`<section class="page inner"><header><img src="${logoH}" alt=""><div class="crumb"><span class="num">${String(gi + 1).padStart(2, '0')}</span>${esc(g.name)}</div></header>
           <div class="grid rows ${o.size === 'large' ? 'rl' : ''}">${g.items.slice(i, i + per).map(p => card(p, o, ar)).join('')}</div>
@@ -81,7 +112,7 @@ window.Catalog = (() => {
     });
     const cover = `<section class="page cover"><div class="bricks"></div><div class="cv-top"><span>${tr('Product Catalog')}</span><span>${year}</span></div>
       <div class="cv-mid"><img src="${logoH}" alt=""><div class="cv-line"></div><h1>${esc(o.title || tr('Product Catalog'))}</h1><p>${st('store_tagline')}</p></div>
-      <div class="cv-bot"><div><b>${list.length}</b> ${tr('products')}</div><div><b>${groups.length}</b> ${tr('categories')}</div><div class="cv-ct"><bdi dir="ltr">${st('store_phone')}</bdi><br>${st('store_address')}</div></div></section>`;
+      <div class="cv-bot"><div><b>${all.length}</b> ${tr('products')}</div><div><b>${groups.length}</b> ${tr('categories')}</div><div class="cv-ct"><bdi dir="ltr">${st('store_phone')}</bdi><br>${st('store_address')}</div></div></section>`;
     const contents = o.contents ? `<section class="page inner"><header><img src="${logoH}" alt=""><div class="crumb">${tr('Contents')}</div></header>
       <div class="toc-h"><h2>${tr('Contents')}</h2><p>${esc(o.title || tr('Product Catalog'))} · ${year}</p></div>
       <ol class="toc">${toc.map(t => `<li><span class="tn">${String(t.n).padStart(2, '0')}</span><span class="tt">${esc(t.name)}<small>${t.count} ${tr('products')}</small></span><span class="dots"></span><span class="tp">${t.page}</span></li>`).join('')}</ol>
@@ -90,7 +121,7 @@ window.Catalog = (() => {
       <div class="bk-rows"><div><small>${tr('Phone / WhatsApp')}</small><b dir="ltr"><bdi dir="ltr">${st('store_phone')}</bdi></b></div><div><small>${tr('Address')}</small><b>${st('store_address')}</b></div></div>
       <p class="fine">${o.price !== 'none' ? tr('Prices in USD, subject to change without notice.') + ' ' : ''}${tr('Colours may vary slightly from the photos.')} ${tr('Issued on')} ${UI.fdate(S.today())}.</p></div></section>`;
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(o.title || 'Catalog')}</title><style>${CSS}</style></head><body>${cover}${contents}${pages.join('')}${back}</body></html>`;
-    return { html: I18N.translateHtml(html), count: list.length, pages: pages.length + 2 + (o.contents ? 1 : 0) };
+    return { html: I18N.translateHtml(html), count: all.length, pages: pages.length + 2 + (o.contents ? 1 : 0) };
   }
 
   const CSS = `@page{size:A4;margin:0}*{box-sizing:border-box;margin:0;padding:0}
@@ -156,7 +187,7 @@ window.Catalog = (() => {
   [dir=rtl] .sect{background:linear-gradient(270deg,#1F1F1F,#2C2C2C)}
   .pl{width:calc(100% - 28mm);margin:5mm 14mm 0;border-collapse:collapse;font-size:8.5pt}
   .pl thead th{height:8mm;font-size:7pt;letter-spacing:.08em;text-transform:uppercase;color:#6B7580;font-weight:600;text-align:start;border-bottom:1.5px solid #252525;padding:0 1.5mm}
-  .pl td{height:10mm;padding:0 1.5mm;border-bottom:1px solid #EEF1F3;vertical-align:middle}
+  .pl td{height:10mm;line-height:1.25;padding:0 1.5mm;border-bottom:1px solid #EEF1F3;vertical-align:middle}
   .pl tr:nth-child(even) td{background:#FAFBFC}
   .pl .lh td{height:11mm;background:#fff!important;border-bottom:2px solid #31A9DC;font-size:11pt;font-weight:700;vertical-align:bottom;padding-bottom:1.6mm}
   .pl .lh .num{display:inline-block;background:#1679B4;color:#fff;border-radius:2px;padding:0 1.6mm;margin-inline-end:2.5mm;font-size:9pt}
@@ -181,16 +212,42 @@ window.Catalog = (() => {
   .bk img{height:auto;max-height:24mm;max-width:100mm}.bk h2{color:#1b1f23}.fine{color:#8A9097}.bk-rows b{color:#1b1f23}
   header{border-bottom:1px solid #1b1f23}
   footer .pg{background:none;color:#1b1f23;border:1px solid #1b1f23}
-  .grid.rows{grid-template-columns:repeat(2,1fr);grid-auto-rows:38mm;gap:3mm 7mm;margin:6mm 14mm 0}
-  .rows .card{flex-direction:row;border:none;border-bottom:1px solid #E3E7EB;border-radius:0;background:none;overflow:visible}
-  .rows .ph{flex:0 0 29mm;width:29mm;height:29mm;align-self:center;border-radius:1.5mm;background:#F5F7F9;padding:2mm}
-  .rows .tag{top:1.2mm;inset-inline-start:1.2mm;font-size:5.5pt;padding:.5px 3px}
-  .rows .cb{border:none;flex:1;min-width:0;padding:0 0 0 4mm;display:flex;flex-direction:column;justify-content:center}
-  [dir=rtl] .rows .cb{padding:0 4mm 0 0}
-  .rows .n1{font-size:9pt}.rows .price{margin-top:1.4mm}.rows .price b{font-size:11pt;font-weight:600}
-  .grid.rows.rl{grid-auto-rows:78mm}.rl .ph{flex:0 0 52mm;width:52mm;height:52mm;padding:4mm}
+  .grid.rows{grid-template-columns:1fr;grid-auto-rows:24mm;gap:0;margin:5mm 14mm 0}
+  .rows .card{flex-direction:row;align-items:center;border:none;border-bottom:1px solid #E3E7EB;border-radius:0;background:none;overflow:visible}
+  .rows .ph{flex:0 0 20mm;width:20mm;height:20mm;border-radius:1.5mm;background:#F5F7F9;padding:1.5mm}
+  .rows .tag{display:none}
+  .rows .cb{border:none;flex:1;min-width:0;padding:0 0 0 5mm;display:flex;flex-direction:row;align-items:center;gap:6mm}
+  [dir=rtl] .rows .cb{padding:0 5mm 0 0}
+  .rows .cb .code{flex:0 0 22mm}.rows .code small{color:#8A9097;font-weight:400}
+  .rows .cb .nm{flex:1;min-width:0}.rows .cb .n1{-webkit-line-clamp:2;margin:0;font-size:9.5pt}.rows .cb .n2{display:block;margin-top:.6mm;font-size:8pt}.rows .cb .facts:empty{display:none}
+  .rows .cb .facts{margin:0;flex:0 0 52mm;gap:1mm}
+  .rows .cb .price{margin:0;flex:0 0 34mm;flex-direction:column;align-items:flex-end;gap:0}.rows .price b{font-size:11pt;font-weight:600}
+  [dir=rtl] .rows .cb .price{align-items:flex-start}
+  .card{position:relative}.tools{display:flex;gap:1.5mm;position:absolute;top:1mm;inset-inline-end:0}
+  .tools button{border:1px solid #cfd6dc;background:#fff;color:#444;border-radius:3px;width:6.5mm;height:6.5mm;font-size:9pt;line-height:1;cursor:pointer;opacity:0}
+  .card:hover .tools button,tr:hover .tools button{opacity:1}.tools button:hover{background:#1679B4;color:#fff}
+  .ln .tools{position:static;display:inline-flex;margin-inline-start:3mm;vertical-align:middle}
+  @media (hover:none){.tools button{opacity:.75}}
+  @media print{.tools{display:none!important}}
+  .grid.rows.rl{grid-template-columns:repeat(2,1fr);grid-auto-rows:78mm;gap:3mm 7mm}.rl .card{align-items:flex-start}.rl .cb{flex-direction:column;align-items:stretch;gap:0;padding:0 0 0 4mm;justify-content:center}.rl .cb .code,.rl .cb .facts,.rl .cb .price{flex:0 0 auto}.rl .cb .price{align-items:flex-start;margin-top:2mm}.rl .cb .facts{margin-top:1.6mm}.rl .cb .n1{-webkit-line-clamp:2;flex:0 0 auto}.rl .tag{display:block}.rl .ph{flex:0 0 52mm;width:52mm;height:52mm;padding:4mm}
   .rl .n1{font-size:12pt}.rl .price b{font-size:15pt}
 `;
+
+  // Quick editor for one catalog row: Arabic name and colours (saved on the products themselves)
+  function editRows(ids, done) {
+    const rows = ids.map(id => DB.one('SELECT id, sku, name, name_ar, color FROM products WHERE id=?', [id])).filter(Boolean);
+    if (!rows.length) return;
+    const ar0 = (rows.find(r => r.name_ar) || {}).name_ar || '';
+    UI.modal({ title: 'Edit catalog row', body: `<div class="grid" style="gap:12px"><div class="muted small">${esc(rows[0].name)}${rows.length > 1 ? ` · ${rows.length} ${esc(tr('colours'))}` : ''}</div>
+      <label class="field"><span>Arabic name</span><input class="input" name="name_ar" dir="rtl" value="${esc(ar0)}"></label>
+      <div class="field"><span>${esc(tr(rows.length > 1 ? 'Colours' : 'Colour'))}</span>${rows.map(r => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="width:76px">${esc(r.sku || '')}</small><input class="input" data-col="${esc(r.id)}" value="${esc(r.color || '')}" placeholder="${esc(tr('Colour'))}"></div>`).join('')}</div>
+      <div class="muted small">${esc(tr('Saved on the products themselves, so Inventory is updated too. To add a new colour, add it as a product in Inventory.'))}</div></div>`,
+      actions: [{ label: 'Cancel', onClick: () => { } }, { label: 'Save', cls: 'primary', onClick: ov => {
+        const ar = ov.querySelector('[name=name_ar]').value.trim();
+        rows.forEach(r => { const c = ov.querySelector(`[data-col="${r.id}"]`).value.trim(); DB.update('products', r.id, { name_ar: ar, color: c }); });
+        UI.toast('Saved', 'ok'); done();
+      } }] });
+  }
 
   function open() {
     const cats = DB.all(`SELECT COALESCE(c.id,'') id, COALESCE(c.name,'') name, COUNT(*) n FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 GROUP BY c.id ORDER BY c.name IS NULL, c.name`);
@@ -198,7 +255,7 @@ window.Catalog = (() => {
     UI.modal({ title: 'Product catalog', wide: true, body: `<div class="cat-wrap"><div class="cat-opts grid" style="gap:12px">
         <label class="field"><span>Title on the cover</span><input class="input" name="title" value="${esc(tr('Product Catalog'))}"></label>
         <label class="field"><span>Prices</span><select class="input" name="price"><option value="retail">Retail price</option>${canW ? '<option value="wholesale">Wholesale price</option><option value="both">Retail and wholesale</option>' : ''}<option value="none">No prices</option></select></label>
-        <label class="field"><span>Layout</span><select class="input" name="size"><option value="normal">12 products per page</option><option value="large">6 large products per page</option><option value="list">Price list (about 24 per page)</option></select></label>
+        <label class="field"><span>Layout</span><select class="input" name="size"><option value="normal">10 products per page</option><option value="large">6 large products per page</option><option value="list">Price list (about 24 per page)</option></select></label>
         <label class="chk"><input type="checkbox" name="inStock"> <span>Only products in stock</span></label>
         <label class="chk"><input type="checkbox" name="stockBadge"> <span>Show “In stock” label</span></label>
         <label class="chk"><input type="checkbox" name="contents" checked> <span>Contents page</span></label>
@@ -207,12 +264,27 @@ window.Catalog = (() => {
         <div class="muted" id="cinfo" style="font-size:12px"></div><div class="err-msg"></div>
       </div><iframe id="cprev" title="Catalog preview" style="width:100%;height:68vh;border:1px solid var(--border);border-radius:8px;background:#888"></iframe></div>`,
       onMount: ov => {
-        ov.querySelector('.modal').style.width = 'min(1180px, 96vw)';
-        const opts = () => { const d = UI.formData(ov); d.cats = [...ov.querySelectorAll('[data-c]')].filter(x => x.checked).map(x => x.dataset.c); return d; };
-        let timer; const render = () => { clearTimeout(timer); timer = setTimeout(() => { const o = opts(); if (!o.cats.length) { ov.querySelector('#cinfo').textContent = tr('Choose at least one category.'); return; } const r = build(o); const fr = ov.querySelector('#cprev'); const z = Math.min(1, (fr.clientWidth - 24) / 794); fr.srcdoc = z < 0.98 ? r.html.replace('</head>', `<style>body{zoom:${z.toFixed(3)}}</style></head>`) : r.html; ov.querySelector('#cinfo').textContent = `${r.count} ${tr('products')} · ${r.pages} ${tr('pages')}`; }, 250); };
+        ov._excl = new Set(); ov.querySelector('.modal').style.width = 'min(1180px, 96vw)';
+        const opts = () => { const d = UI.formData(ov); d.cats = [...ov.querySelectorAll('[data-c]')].filter(x => x.checked).map(x => x.dataset.c); d.excl = [...ov._excl]; return d; };
+        let timer; const render = () => { clearTimeout(timer); timer = setTimeout(() => { const o = opts(); if (!o.cats.length) { ov.querySelector('#cinfo').textContent = tr('Choose at least one category.'); return; } o.preview = true; const r = build(o); const fr = ov.querySelector('#cprev'); const z = Math.min(1, (fr.clientWidth - 24) / 794); fr.srcdoc = z < 0.98 ? r.html.replace('</head>', `<style>body{zoom:${z.toFixed(3)}}</style></head>`) : r.html; ov.querySelector('#cinfo').innerHTML = `${r.count} ${esc(tr('products'))} · ${r.pages} ${esc(tr('pages'))}${ov._excl.size ? ` · ${ov._excl.size} ${esc(tr('removed'))} <a href="#" id="rst">${esc(tr('Restore'))}</a>` : ''}`; const rst = ov.querySelector('#rst'); if (rst) rst.onclick = e => { e.preventDefault(); ov._excl.clear(); render(); }; }, 250); };
         ov.querySelector('.cat-opts').addEventListener('input', render); ov.querySelector('.cat-opts').addEventListener('change', render);
         ov.querySelector('#allc').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = true); render(); };
         ov.querySelector('#nonec').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = false); render(); };
+        const act = (kind, ids) => {
+          if (kind === 'del') { ids.forEach(i => ov._excl.add(i)); render(); }
+          else if (S.can('costs')) editRows(ids, render);
+          else UI.toast('Ask a manager to edit products', 'err');
+        };
+        const prev = ov.querySelector('#cprev');
+        prev.addEventListener('load', () => {
+          try {
+            prev.contentDocument.addEventListener('click', ev => {
+              const bt = ev.target.closest && ev.target.closest('[data-act]'); if (!bt) return;
+              const t = bt.closest('[data-ids]'); if (!t) return;
+              act(bt.getAttribute('data-act'), String(t.getAttribute('data-ids')).split(',').filter(Boolean));
+            });
+          } catch (_) { }
+        });
         ov._opts = opts; render();
       },
       actions: [{ label: 'Close', onClick: () => { } }, {
@@ -267,5 +339,5 @@ window.Catalog = (() => {
       }]
     });
   }
-  return { open, build };
+  return { open, build, baseName };
 })();
