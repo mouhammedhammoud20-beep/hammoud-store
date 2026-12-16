@@ -1,25 +1,33 @@
 /* Product catalog: a designed, print-ready A4 PDF built from the inventory (cover, contents, category sections, back cover). */
 window.Catalog = (() => {
   const { esc } = UI;
-  const COLORS = { white: '#F7F7F5', black: '#1B1B1B', silver: '#C9CDD2', 'mat silver': '#B9BEC4', grey: '#8A9097', gray: '#8A9097', anthracite: '#3A3F44', gold: '#C9A13B', champagne: '#D8C39A', bronze: '#8C6239', brown: '#6B4A2E', wood: '#9C6B3F', inox: '#B7BCC1', chrome: '#D9DDE1', red: '#C0392B', blue: '#1679B4', green: '#2E8B57', ivory: '#EFE8D6', beige: '#D9C7A7',
+  const COLORS = { white: '#F7F7F5', black: '#1B1B1B', silver: '#C9CDD2', 'mat silver': '#B9BEC4', grey: '#8A9097', gray: '#8A9097', anthracite: '#3A3F44', gold: '#C9A13B', olive: '#556B2F', champagne: '#D8C39A', bronze: '#8C6239', brown: '#6B4A2E', wood: '#9C6B3F', inox: '#B7BCC1', chrome: '#D9DDE1', red: '#C0392B', blue: '#1679B4', green: '#2E8B57', ivory: '#EFE8D6', beige: '#D9C7A7',
     'أبيض': '#F7F7F5', 'أسود': '#1B1B1B', 'فضي': '#C9CDD2', 'ذهبي': '#C9A13B', 'برونز': '#8C6239', 'بني': '#6B4A2E', 'رمادي': '#8A9097' };
   const swatch = c => { if (!c) return ''; const k = String(c).toLowerCase().trim(); const hex = COLORS[k] || Object.entries(COLORS).find(([n]) => k.includes(n))?.[1]; return hex ? `<i class="sw" style="background:${hex}"></i>` : ''; };
   const tr = s => I18N.tr(s);
+  // colour names as the shop wants them shown in the catalogue (Inventory keeps its own names)
+  const showColor = c => /^\s*wood\s*2005\s*$/i.test(String(c || '')) ? 'Olive' : c;
 
   function products(o) {
     const where = ['p.active=1']; const args = [];
     if (o.cats.length) { where.push(`COALESCE(p.category_id,'') IN (${o.cats.map(() => '?').join(',')})`); args.push(...o.cats); }
     if (o.inStock) where.push('p.qty>0');
     const ex = new Set(o.excl || []);
-    return DB.all(`SELECT p.*, COALESCE(c.name,'') category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where.join(' AND ')} ORDER BY category='', category, p.name`, args).filter(r => !ex.has(r.id))
+    return DB.all(`SELECT p.*, COALESCE(c.name,'') category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where.join(' AND ')} ORDER BY category='', category, p.name`, args).filter(r => !ex.has(r.id) && !(typeof ArabicNames !== 'undefined' && ArabicNames.hidden && ArabicNames.hidden(r)))
       .map(r => { if (!r.name_ar && typeof ArabicNames !== 'undefined') { try { const a = ArabicNames.lookup(r); if (a) r.name_ar = a; } catch (e) {} } return r; });   // known Arabic names show even before sync brings them
   }
 
 
   // Products that differ only by colour are shown once, with their colours listed
+  // Arabic names show Arabic-Indic digits: 2000 → ٢٠٠٠, 4.5 → ٤٫٥, 3*3 → ٣*٣ (only in the catalogue; the saved name is unchanged)
+  const AR_D = n => n.replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+  const AR_U = { mm: 'مم', cm: 'سم', m: 'م', km: 'كم', kg: 'كغ', g: 'غ', l: 'ل', ml: 'مل' };
+  const arNum = x => String(x).replace(/ملم/g, 'مم')   // one spelling for millimetres
+    .replace(/(^|[^A-Za-z0-9.])(\d+(?:\.\d+)?)\s*(mm|cm|km|kg|ml|m|g|l)(?![A-Za-z0-9])/gi, (m, a, n, u) => a + AR_D(n) + ' ' + AR_U[u.toLowerCase()])   // 10cm → ١٠ سم
+    .replace(/(^|[^A-Za-z0-9.])(\d+(?:\.\d+)?)(?![A-Za-z0-9.])/g, (m, a, n) => a + AR_D(n));   // codes like R19 stay as they are
   const reEsc = x => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // other spellings of the same colour used in product names
-  const ALIAS = { grey: ['gray', 'gris', 'rmede'], black: ['aswad', 'noir'], white: ['abyad', 'blanc'], silver: ['fodde'], beige: ['beij'], valencia: ['valancia'], 'wood 2005': ['2005'] };
+  const ALIAS = { grey: ['gray', 'gris', 'rmede'], black: ['aswad', 'noir'], white: ['abyad', 'blanc'], silver: ['fodde'], beige: ['beij'], valencia: ['valancia'], 'wood 2005': ['2005'], olive: ['wood 2005', 'wood2005', '2005'] };
   function baseName(p) {
     let n = String(p.name || '');
     if (p.color) [p.color, ...(ALIAS[String(p.color).toLowerCase()] || [])].forEach(c => { n = n.replace(new RegExp('(^|[\\s/(\\-])' + reEsc(c) + '(?=$|[\\s/)\\-])', 'gi'), ' '); });
@@ -29,24 +37,26 @@ window.Catalog = (() => {
   function groupColors(list) {
     const map = new Map(), out = [];
     list.forEach(p => {
-      if (!p.color) { out.push(p); return; }
-      const k = [p.category || '', gkey(p), S.dims(p) || '', p.brand || '', p.unit || ''].join('|');
+      // colour variants group; products without a colour group only when the owner merged them by Arabic name
+      if (!p.color && !(p.name_ar && typeof ArabicNames !== 'undefined' && ArabicNames.merged && ArabicNames.merged(p.name_ar))) { out.push(p); return; }
+      const k = [p.category || '', p.name_ar ? 'ar:' + String(p.name_ar).replace(/\s+/g, '') : gkey(p), S.dims(p) || '', p.brand || '', p.unit || ''].join('|');
       const g = map.get(k);
       if (g) g.variants.push(p); else { const first = Object.assign({}, p, { variants: [p], name: baseName(p) || p.name, name_ar: p.name_ar ? baseName({ name: p.name_ar, color: p.color }) : p.name_ar }); map.set(k, first); out.push(first); }
     });
-    out.forEach(p => { if (p.variants) { if (p.variants.length < 2) { const v = p.variants[0]; Object.keys(p).forEach(k => delete p[k]); Object.assign(p, v); } else { const im = p.variants.find(v => v.image); if (im) p.image = im.image; p.qty = p.variants.reduce((a, v) => a + (v.qty || 0), 0); } } });
+    out.forEach(p => { if (p.variants) { if (p.variants.length < 2) { const v = p.variants[0]; Object.keys(p).forEach(k => delete p[k]); Object.assign(p, v); } else { const nc = p.variants.filter(v => !v.color); if (nc.length) { const ns = p.variants.map(v => String(v.name)); let i = 0; while (ns.every(n => n[i] === ns[0][i]) && i < ns[0].length) i++; if (nc.length === p.variants.length) p._pre = ns[0].slice(0, i).replace(/[\s\/\-]+$/, '') || p.name; nc.forEach(v => { v._lab = String(v.name).slice(i).replace(/^[\s\/\-]+|[\s\/\-]+$/g, '') || v.sku; }); }
+        const im = p.variants.find(v => v.image); if (im) p.image = im.image; const cnt = {}; p.variants.forEach(v => { const b = baseName(v) || v.name; cnt[b] = (cnt[b] || 0) + 1; }); p.name = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0]; if (p._pre) p.name = p._pre; p.qty = p.variants.reduce((a, v) => a + (v.qty || 0), 0); } } });
     return out;
   }
   const idsOf = p => (p.variants || [p]).map(v => v.id).join(',');
   const tools = (o, p) => o.preview ? `<span class="tools" data-ids="${idsOf(p)}"><button type="button" data-act="edit" title="${esc(tr('Edit'))}">✎</button><button type="button" data-act="del" title="${esc(tr('Remove from catalog'))}">✕</button></span>` : '';
   const countOf = p => p.variants ? p.variants.length : 1;
-  function colorChips(p) { return p.variants ? p.variants.map(v => `<span>${swatch(v.color)}${esc(v.color)}</span>`).join('') : ''; }
+  function colorChips(p) { return p.variants ? p.variants.map(v => `<span>${swatch(showColor(v.color))}${esc(showColor(v.color) || v._lab || '')}</span>`).join('') : ''; }
   function priceOf(p, key) { const v = (p.variants || [p]).map(x => +x[key] || 0).filter(x => x > 0); if (!v.length) return 0; const a = Math.min(...v), b = Math.max(...v); return a === b ? UI.money(a) : `${UI.money(a)}–${UI.money(b)}`; }
   const codeOf = p => p.variants ? `${esc(p.variants[0].sku || '')}<small> +${p.variants.length - 1}</small>` : esc(p.sku || '');
 
   function card(p, o, ar) {
-    const n1 = p.name_ar || p.name, n2 = p.name_ar ? p.name : '';
-    const facts = [p.variants ? colorChips(p) : (p.color ? `${swatch(p.color)}${esc(p.color)}` : ''), S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : '', p.weight && !p.variants ? esc(p.weight) + ' kg' : ''].filter(Boolean);
+    const n1 = p.name_ar ? arNum(p.name_ar) : p.name, n2 = p.name_ar ? p.name : '';
+    const facts = [p.variants ? colorChips(p) : (p.color ? `${swatch(showColor(p.color))}${esc(showColor(p.color))}` : ''), S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : '', p.weight && !p.variants ? esc(p.weight) + ' kg' : ''].filter(Boolean);
     let attrs = {}; try { attrs = JSON.parse(p.attrs || '{}'); } catch (_) { }
     S.customFields().forEach(f => { if (attrs[f.key] != null && attrs[f.key] !== '') facts.push(`${esc(f.label)}: ${esc(attrs[f.key])}`); });
     const price = [];
@@ -61,8 +71,8 @@ window.Catalog = (() => {
 
   // One line of the price list
   function row(p, o, ar) {
-    const n1 = p.name_ar || p.name, n2 = p.name_ar ? p.name : '';
-    const facts = [p.variants ? colorChips(p) : (p.color ? `${swatch(p.color)}${esc(p.color)}` : ''), S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : ''].filter(Boolean);
+    const n1 = p.name_ar ? arNum(p.name_ar) : p.name, n2 = p.name_ar ? p.name : '';
+    const facts = [p.variants ? colorChips(p) : (p.color ? `${swatch(showColor(p.color))}${esc(showColor(p.color))}` : ''), S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : ''].filter(Boolean);
     const pr = [];
     if ((o.price === 'retail' || o.price === 'both')) pr.push(`<td class="lp">${priceOf(p, 'price') || '—'}</td>`);
     if ((o.price === 'wholesale' || o.price === 'both')) pr.push(`<td class="lp ws">${priceOf(p, 'wholesale_price') || '—'}</td>`);

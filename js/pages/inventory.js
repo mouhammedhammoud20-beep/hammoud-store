@@ -14,7 +14,7 @@ Pages.inventory = {
     const cats = DB.all('SELECT * FROM categories ORDER BY name');
     const sum = DB.one('SELECT COUNT(*) n, SUM(CASE WHEN qty>0 THEN qty*cost ELSE 0 END) v, SUM(CASE WHEN qty>0 THEN qty*price ELSE 0 END) r, SUM(qty<=0) outn, SUM(qty>0 AND qty<=min_stock) lown FROM products WHERE active=1');
     el.innerHTML = `<div class="page-head"><div><h1>Inventory</h1><p>${sum.n} products across ${cats.length} categories. Quantities update automatically with every sale and purchase.</p></div>
-      <div class="actions">${S.can('settings') ? `<button class="btn" id="tpl">${icon('download')} Excel template</button><button class="btn" id="imp">${icon('upload')} Import from Excel</button>` : ''}<button class="btn" id="xls">${icon('download')} Export to Excel</button><button class="btn" id="pdf">${icon('print')} Stock report</button><button class="btn" id="catalogBtn">${icon('book')} Catalog</button>${cost ? `<button class="btn primary" id="new">${icon('plus')} New product</button>` : ''}</div></div>
+      <div class="actions">${S.can('settings') ? `<button class="btn" id="tpl">${icon('download')} Excel template</button><button class="btn" id="imp">${icon('upload')} Import from Excel</button><button class="btn" id="phimp">${icon('upload')} ${I18N.tr('Import photos')}</button>` : ''}<button class="btn" id="xls">${icon('download')} Export to Excel</button><button class="btn" id="pdf">${icon('print')} Stock report</button><button class="btn" id="catalogBtn">${icon('book')} Catalog</button>${cost ? `<button class="btn primary" id="new">${icon('plus')} New product</button>` : ''}</div></div>
       <div class="tiles">${cost ? `<div class="tile"><div class="t-label">Stock value at cost</div><div class="t-value">${money(sum.v)}</div></div><div class="tile"><div class="t-label">Stock value at selling price</div><div class="t-value">${money(sum.r)}</div><div class="t-sub">Potential gross profit ${money(sum.r - sum.v)}</div></div>` : ''}
         <div class="tile"><div class="t-label">Low stock</div><div class="t-value" style="color:var(--warn)">${sum.lown}</div><div class="t-sub">At or below minimum level</div></div><div class="tile"><div class="t-label">Out of stock</div><div class="t-value" style="color:var(--bad)">${sum.outn}</div><div class="t-sub">Zero or negative quantity</div></div></div>
       <div class="card"><div class="card-h"><div class="actions"><div class="search"><span>${icon('search')}</span><input class="input" id="q" placeholder="Search name, code, color" value="${esc(st.q)}"></div>
@@ -35,6 +35,7 @@ Pages.inventory = {
     el.querySelector('#tbl').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) this.open(tr.dataset.id); });
     if (el.querySelector('#new')) el.querySelector('#new').onclick = () => this.edit({});
     if (el.querySelector('#imp')) el.querySelector('#imp').onclick = () => Importer.pickFile();
+    if (el.querySelector('#phimp')) el.querySelector('#phimp').onclick = () => this.importPhotos();
     if (el.querySelector('#tpl')) el.querySelector('#tpl').onclick = () => Importer.downloadTemplate();
     el.querySelector('#catalogBtn').onclick = () => Catalog.open();
     el.querySelector('#xls').onclick = () => Importer.exportAll();
@@ -118,5 +119,36 @@ Pages.inventory = {
         const delta = d.mode === 'set' ? S.r2(q - p.qty) : d.mode === 'add' ? q : -q; if (!delta) throw new Error('No change.');
         S.adjustStock(p.id, delta, d.reason, d.reason === 'Opening stock correction' ? 'opening' : 'adjust'); UI.toast('Stock updated', 'ok'); App.route();
       } }] });
+  },
+  // A photo pack (.json made from the shop's own photos) gives each matching product its photo.
+  async importPhotos() {
+    const T = I18N.tr, esc = UI.esc;
+    const fl = await UI.openFile('.json,application/json', [{ name: 'Photo pack', extensions: ['json'] }]); if (!fl) return;
+    let pack; try { pack = JSON.parse(new TextDecoder().decode(fl.bytes)); } catch (e) { pack = null; }
+    if (!pack || pack.type !== 'hammoud-photos' || !pack.rules || !pack.photos) { UI.toast(T('This is not a photo pack.'), 'bad'); return; }
+    const norm = x => ' ' + String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+    const rules = pack.rules.filter(r => pack.photos[r.photo]);
+    const plan = new Map();
+    DB.all('SELECT id, sku, name, color, image FROM products WHERE active=1 ORDER BY name').forEach(p => {
+      const n = norm(p.name); const r = rules.find(r => r.any.some(ws => ws.every(w => n.includes(String(w).toLowerCase()))));
+      if (r) { if (!plan.has(r.photo)) plan.set(r.photo, []); plan.get(r.photo).push(p); }
+    });
+    const total = [...plan.values()].reduce((a, l) => a + l.length, 0), had = [...plan.values()].flat().filter(p => p.image).length;
+    if (!total) { UI.toast(T('No product matches the photos in this pack.'), 'bad'); return; }
+    UI.modal({ title: T('Import photos'), wide: true, body: `<p>${total} ${T('products get a photo')} (${plan.size} ${T('photos')}).${had ? ` ${had} ${T('of them already have a photo.')}` : ''}</p>
+      ${had ? `<label class="chk"><input type="checkbox" name="replace"> <span>${T('Replace the photos they already have')}</span></label>` : ''}
+      <div style="max-height:52vh;overflow:auto;margin-top:10px;display:grid;gap:8px">${[...plan.entries()].map(([ph, ps]) => `<div style="display:flex;gap:12px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:8px">
+        <img src="${pack.photos[ph]}" style="width:64px;height:64px;object-fit:contain;border-radius:8px;background:#f3f5f8;flex:0 0 64px" alt="">
+        <div class="small" style="line-height:1.5">${ps.map(p => `<span class="muted">${esc(p.sku || '')}</span> ${esc(p.name)}${p.image ? ' <span class="muted">●</span>' : ''}`).join('<br>')}</div></div>`).join('')}</div>
+      <p class="small muted" style="margin-top:8px">${T('Photos are saved on this device. Import the same pack on the PC, the tablet and the iPhone.')}</p><div class="err-msg"></div>`,
+      actions: [{ label: T('Cancel'), onClick: () => { } }, { label: T('Import photos'), cls: 'primary', onClick: async ov => {
+        const rep = !!(ov.querySelector('[name=replace]') || {}).checked; let n = 0;
+        const bytesOf = u => { const b = atob(u.split(',')[1]); const o = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; };
+        for (const [ph, ps] of plan) { const bytes = bytesOf(pack.photos[ph]);
+          for (const p of ps) { if (p.image && !rep) continue; const ref = await UI.storeProductImage(p.id, bytes, ph + '.jpg'); DB.update('products', p.id, { image: ref }); n++; } }
+        S.audit && S.audit('inventory.import_photos', n + ' products');
+        UI.toast(n + ' ' + T('photos added'), 'ok'); App.route();
+      } }] });
   }
+
 };
