@@ -234,19 +234,49 @@ window.Catalog = (() => {
   .rl .n1{font-size:12pt}.rl .price b{font-size:15pt}
 `;
 
-  // Quick editor for one catalog row: Arabic name and colours (saved on the products themselves)
-  function editRows(ids, done) {
-    const rows = ids.map(id => DB.one('SELECT id, sku, name, name_ar, color FROM products WHERE id=?', [id])).filter(Boolean);
+  // Quick editor for one catalog row: Arabic name and colours.
+  // ✕ hides a colour from this catalogue only; "+ Add colour" creates that colour as a product (0 in stock) so it groups into the row.
+  function editRows(ids, done, hide) {
+    const rows = ids.map(id => DB.one('SELECT * FROM products WHERE id=?', [id])).filter(Boolean);
     if (!rows.length) return;
     const ar0 = (rows.find(r => r.name_ar) || {}).name_ar || '';
-    UI.modal({ title: 'Edit catalog row', body: `<div class="grid" style="gap:12px"><div class="muted small">${esc(rows[0].name)}${rows.length > 1 ? ` · ${rows.length} ${esc(tr('colours'))}` : ''}</div>
-      <label class="field"><span>Arabic name</span><input class="input" name="name_ar" dir="rtl" value="${esc(ar0)}"></label>
-      <div class="field"><span>${esc(tr(rows.length > 1 ? 'Colours' : 'Colour'))}</span>${rows.map(r => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="width:76px">${esc(r.sku || '')}</small><input class="input" data-col="${esc(r.id)}" value="${esc(r.color || '')}" placeholder="${esc(tr('Colour'))}"></div>`).join('')}</div>
-      <div class="muted small">${esc(tr('Saved on the products themselves, so Inventory is updated too. To add a new colour, add it as a product in Inventory.'))}</div></div>`,
-      actions: [{ label: 'Cancel', onClick: () => { } }, { label: 'Save', cls: 'primary', onClick: ov => {
+    const line = r => `<div class="crow" style="display:flex;gap:8px;align-items:center;margin-top:6px"><small class="muted" style="width:76px">${esc(r.sku || '')}</small><input class="input" data-col="${esc(r.id)}" value="${esc(r.color || '')}" placeholder="${esc(tr('Colour'))}" style="flex:1"><button type="button" class="btn ghost sm" data-hide="${esc(r.id)}" title="${esc(tr('Remove this colour from the catalogue'))}">✕</button></div>`;
+    UI.modal({ title: tr('Edit catalog row'), body: `<div class="grid" style="gap:12px"><div class="muted small">${esc(rows[0].name)}</div>
+      <label class="field"><span>${esc(tr('Arabic name'))}</span><input class="input" name="name_ar" dir="rtl" value="${esc(ar0)}"></label>
+      <div class="field"><span>${esc(tr('Colours'))}</span><div id="crows">${rows.map(line).join('')}</div>
+        <div id="newc"></div>
+        <button type="button" class="btn sm" id="addc" style="margin-top:8px">+ ${esc(tr('Add colour'))}</button></div>
+      <div class="muted small">${esc(tr('✕ removes a colour from this catalogue only. It stays in Inventory.'))}<br>${esc(tr('A new colour is added to Inventory as a product with 0 in stock, same price, so you can restock and sell it later.'))}</div><div class="err-msg"></div></div>`,
+      onMount: ov => {
+        ov._hide = new Set();
+        ov.querySelector('#addc').onclick = () => { const d = document.createElement('div'); d.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:6px'; d.innerHTML = `<small style="width:76px;color:var(--brand,#0B6FB8)">${esc(tr('New'))}</small><input class="input" data-new="1" placeholder="${esc(tr('e.g. Gold'))}" style="flex:1"><button type="button" class="btn ghost sm" data-drop="1">✕</button>`; ov.querySelector('#newc').appendChild(d); d.querySelector('input').focus(); };
+        ov.addEventListener('click', e => {
+          const h = e.target.closest('[data-hide]'), dr = e.target.closest('[data-drop]');
+          if (dr) dr.parentElement.remove();
+          if (h) { const id = h.dataset.hide, row = h.closest('.crow'); const on = !ov._hide.has(id); on ? ov._hide.add(id) : ov._hide.delete(id); row.style.opacity = on ? .4 : 1; row.querySelector('input').style.textDecoration = on ? 'line-through' : ''; h.textContent = on ? '↺' : '✕'; h.title = on ? tr('Keep this colour') : tr('Remove this colour from the catalogue'); }
+        });
+      },
+      actions: [{ label: tr('Cancel'), onClick: () => { } }, { label: tr('Save'), cls: 'primary', onClick: ov => {
         const ar = ov.querySelector('[name=name_ar]').value.trim();
+        const adds = [...ov.querySelectorAll('[data-new]')].map(i => i.value.trim()).filter(Boolean);
+        const have = rows.map(r => (r.color || '').trim().toLowerCase());
+        const dup = adds.find((c, i) => have.includes(c.toLowerCase()) || adds.findIndex(x => x.toLowerCase() === c.toLowerCase()) !== i);
+        if (dup) throw new Error(tr('This colour is already in the row:') + ' ' + dup);
+        if (rows.length && ov._hide.size >= rows.length && !adds.length) throw new Error(tr('To remove the whole row, use ✕ on the catalogue page.'));
         rows.forEach(r => { const c = ov.querySelector(`[data-col="${r.id}"]`).value.trim(); DB.update('products', r.id, { name_ar: ar, color: c }); });
-        UI.toast('Saved', 'ok'); done();
+        const base = rows[0];
+        adds.forEach(c => {
+          let n = DB.val('SELECT COUNT(*) FROM products') + 1, sku; do { sku = 'HM-' + String(n++).padStart(4, '0'); } while (DB.one('SELECT id FROM products WHERE sku=?', [sku]));
+          const oc = (base.color || '').trim();
+          const re = oc ? new RegExp('(^|[^A-Za-z0-9])' + reEsc(oc) + '(?=$|[^A-Za-z0-9])', 'i') : null;
+          const name = re && re.test(base.name) ? base.name.replace(re, (m, p1) => p1 + (oc === oc.toUpperCase() || /[A-Z]{2}/.test(base.name) ? c.toUpperCase() : c)) : base.name;
+          const p = { ...base }; delete p.id; delete p.created_at; delete p.updated_at;
+          Object.assign(p, { sku, name, color: c, qty: 0, barcode: null, image: null, name_ar: ar });
+          DB.insert('products', p);
+        });
+        if (adds.length) S.audit('catalog.add_colour', base.name + ': ' + adds.join(', '));
+        if (hide && ov._hide.size) hide([...ov._hide]);
+        UI.toast(tr('Saved'), 'ok'); done();
       } }] });
   }
 
@@ -273,7 +303,7 @@ window.Catalog = (() => {
         ov.querySelector('#nonec').onclick = e => { e.preventDefault(); ov.querySelectorAll('[data-c]').forEach(x => x.checked = false); render(); };
         const act = (kind, ids) => {
           if (kind === 'del') { ids.forEach(i => ov._excl.add(i)); render(); }
-          else if (S.can('costs')) editRows(ids, render);
+          else if (S.can('costs')) editRows(ids, render, h => h.forEach(i => ov._excl.add(i)));
           else UI.toast('Ask a manager to edit products', 'err');
         };
         const prev = ov.querySelector('#cprev');
