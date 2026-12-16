@@ -120,19 +120,30 @@ Pages.inventory = {
         S.adjustStock(p.id, delta, d.reason, d.reason === 'Opening stock correction' ? 'opening' : 'adjust'); UI.toast('Stock updated', 'ok'); App.route();
       } }] });
   },
+  // Which products each photo of a pack goes to (by words in the product name).
+  photoPlan(pack) {
+    const norm = x => ' ' + String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+    const rules = (pack.rules || []).filter(r => pack.photos[r.photo]); const plan = new Map();
+    DB.all('SELECT id, sku, name, color, image FROM products WHERE active=1 ORDER BY name').forEach(p => {
+      const n = norm(p.name); const r = rules.find(r => r.any.some(ws => ws.every(w => n.includes(String(w).toLowerCase()))));
+      if (r) { if (!plan.has(r.photo)) plan.set(r.photo, []); plan.get(r.photo).push(p); }
+    });
+    return plan;
+  },
+  async applyPack(pack, rep, plan) {
+    plan = plan || this.photoPlan(pack); let n = 0;
+    const bytesOf = u => { const b = atob(u.split(',')[1]); const o = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; };
+    for (const [ph, ps] of plan) { const bytes = bytesOf(pack.photos[ph]);
+      for (const p of ps) { if (p.image && !rep) continue; const ref = await UI.storeProductImage(p.id, bytes, ph + '.jpg'); DB.update('products', p.id, { image: ref }); n++; } }
+    return n;
+  },
   // A photo pack (.json made from the shop's own photos) gives each matching product its photo.
   async importPhotos() {
     const T = I18N.tr, esc = UI.esc;
     const fl = await UI.openFile('.json,application/json', [{ name: 'Photo pack', extensions: ['json'] }]); if (!fl) return;
     let pack; try { pack = JSON.parse(new TextDecoder().decode(fl.bytes)); } catch (e) { pack = null; }
     if (!pack || pack.type !== 'hammoud-photos' || !pack.rules || !pack.photos) { UI.toast(T('This is not a photo pack.'), 'bad'); return; }
-    const norm = x => ' ' + String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
-    const rules = pack.rules.filter(r => pack.photos[r.photo]);
-    const plan = new Map();
-    DB.all('SELECT id, sku, name, color, image FROM products WHERE active=1 ORDER BY name').forEach(p => {
-      const n = norm(p.name); const r = rules.find(r => r.any.some(ws => ws.every(w => n.includes(String(w).toLowerCase()))));
-      if (r) { if (!plan.has(r.photo)) plan.set(r.photo, []); plan.get(r.photo).push(p); }
-    });
+    const plan = this.photoPlan(pack);
     const total = [...plan.values()].reduce((a, l) => a + l.length, 0), had = [...plan.values()].flat().filter(p => p.image).length;
     if (!total) { UI.toast(T('No product matches the photos in this pack.'), 'bad'); return; }
     UI.modal({ title: T('Import photos'), wide: true, body: `<p>${total} ${T('products get a photo')} (${plan.size} ${T('photos')}).${had ? ` ${had} ${T('of them already have a photo.')}` : ''}</p>
@@ -142,10 +153,7 @@ Pages.inventory = {
         <div class="small" style="line-height:1.5">${ps.map(p => `<span class="muted">${esc(p.sku || '')}</span> ${esc(p.name)}${p.image ? ' <span class="muted">●</span>' : ''}`).join('<br>')}</div></div>`).join('')}</div>
       <p class="small muted" style="margin-top:8px">${T('Photos are saved on this device. Import the same pack on the PC, the tablet and the iPhone.')}</p><div class="err-msg"></div>`,
       actions: [{ label: T('Cancel'), onClick: () => { } }, { label: T('Import photos'), cls: 'primary', onClick: async ov => {
-        const rep = !!(ov.querySelector('[name=replace]') || {}).checked; let n = 0;
-        const bytesOf = u => { const b = atob(u.split(',')[1]); const o = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; };
-        for (const [ph, ps] of plan) { const bytes = bytesOf(pack.photos[ph]);
-          for (const p of ps) { if (p.image && !rep) continue; const ref = await UI.storeProductImage(p.id, bytes, ph + '.jpg'); DB.update('products', p.id, { image: ref }); n++; } }
+        const rep = !!(ov.querySelector('[name=replace]') || {}).checked; const n = await this.applyPack(pack, rep, plan);
         S.audit && S.audit('inventory.import_photos', n + ' products');
         UI.toast(n + ' ' + T('photos added'), 'ok'); App.route();
       } }] });

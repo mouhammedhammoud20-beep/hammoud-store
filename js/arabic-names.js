@@ -20,6 +20,8 @@ const ArabicNames = (() => {
     ['GHAL 7.5 / SMILE', 'غال 7.5'],
     ['GHAL 7.5 / TECHNO', 'غال 7.5'],
     ['ASAFINE 6MM 400 PCS', 'اسفين 6مم 400 حبه'],
+    ['GHAL ABO SHANAB', 'غال أبو شنب'],
+    ['GHAL 2000', 'غال 2000'],
     ['BERGHI ASKARI 3.9*11', 'برغي عسكري 3.9*11'], ['BERGHE ASFAR 100*5', 'برغي أصفر 100*5'], ['BERGHE ASFAR 50*5', 'برغي أصفر 50*5'], ['BERGHI ASFAR 70*5', 'برغي أصفر 70*5'],
     ['berghe ras rishe 8*1/2', 'برغي رأس ريشة 8*1/2'],
     ['RISHE 4MM', 'ريشة 4 مم'], ['RISHE 5MM', 'ريشة 5 مم'], ['RISHE 6 MM', 'ريشة 6 مم'], ['RISHE 8 MM', 'ريشة 8 مم'], ['RISHE 10 MM', 'ريشة 10 مم'], ['RISHE SDS 6MM', 'ريشة SDS 6 مم'],
@@ -56,8 +58,8 @@ const ArabicNames = (() => {
     ['KAWETSHOUK CADRE 2000', 'كاوتشوك كادر 2000'], ['KAWETSHOUK DARFE 2000', 'كاوتشوك درفة 2000'], ['KAWETSHOUK MONKHOL 4.5', 'كاوتشوك منخل 4.5']
   ];
   // Products the owner asked to leave out of the catalogue (they stay in Inventory)
-  const HIDE = new Set(['Berghe 3/16 * 3/8', 'APHISE 2000'].map(x => String(x).toLowerCase().replace(/[^a-z0-9*.]+/g, '')));
-  const hidden = p => HIDE.has(String(p.name || '').toLowerCase().replace(/[^a-z0-9*.]+/g, ''));
+  const HIDE = new Set(['Berghe 3/16 * 3/8', 'APHISE 2000', 'MONKHOL FIBER 120 RMEDE'].map(x => String(x).toLowerCase().replace(/[^a-z0-9*.]+/g, '')));
+  const hidden = p => { const n = String(p.name || '').toLowerCase(); return HIDE.has(n.replace(/[^a-z0-9*.]+/g, '')) || (/\bmonkhol\b/.test(n) && /\bfalet\b/.test(n)); };   // MONKHOL FALET: only the fiber ones are shown
   // Arabic names whose products show as one row even without colours (labels come from the English names)
   const MERGE = new Set(['غال 7.5'].map(x => x.replace(/\s+/g, '')));
   const merged = ar => MERGE.has(String(ar || '').replace(/\s+/g, ''));
@@ -72,7 +74,9 @@ const ArabicNames = (() => {
   const FAMILY = [[['crystal', 'wesh', 'wahad'], 'مسكه راسور 2000 وجه واحد'], [['crystal', 'weshen'], 'مسكه راسور 2000 وجهين']];
   const lookup = p => { const b = Catalog.baseName(p), k = key(b), lw = String(p.name || '').toLowerCase().split(/[^a-z0-9]+/);
     const fam = FAMILY.find(([ws]) => ws.every(w => lw.includes(w))); if (fam) return fam[1];
-    if (map()[k]) return map()[k]; const r = PRE.find(([re]) => re.test(b)); return r ? tidy(r[1] + b.replace(r[0], '')) : undefined; };
+    if (map()[k]) return map()[k];
+    if (lw.includes('monkhol') && lw.includes('falet')) { const n = (b.match(/\d+/) || [''])[0]; return ('منخل فالت ' + n).trim(); }   // MONKHOL 150 FALET / MONKHOL FALET 150
+    const r = PRE.find(([re]) => re.test(b)); return r ? tidy(r[1] + b.replace(r[0], '')) : undefined; };
   function run() {
     if (window.desktop && window.desktop.platform) return 0;            // only the PC fills them; the tablet and iPhone get them by sync
     if (!S.setting('olive_v1')) {   // the colour "Wood 2005" is called Olive now (colour only, names stay)
