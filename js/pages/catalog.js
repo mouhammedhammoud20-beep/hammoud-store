@@ -44,7 +44,7 @@ window.Catalog = (() => {
   const codeOf = p => p.variants ? `${esc(p.variants[0].sku || '')}<small> +${p.variants.length - 1}</small>` : esc(p.sku || '');
 
   function card(p, o, ar) {
-    const n1 = ar && p.name_ar ? p.name_ar : p.name, n2 = ar ? (p.name_ar ? p.name : '') : (p.name_ar || '');
+    const n1 = p.name_ar || p.name, n2 = p.name_ar ? p.name : '';
     const facts = [p.variants ? colorChips(p) : (p.color ? `${swatch(p.color)}${esc(p.color)}` : ''), S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : '', p.weight && !p.variants ? esc(p.weight) + ' kg' : ''].filter(Boolean);
     let attrs = {}; try { attrs = JSON.parse(p.attrs || '{}'); } catch (_) { }
     S.customFields().forEach(f => { if (attrs[f.key] != null && attrs[f.key] !== '') facts.push(`${esc(f.label)}: ${esc(attrs[f.key])}`); });
@@ -53,14 +53,14 @@ window.Catalog = (() => {
     if ((o.price === 'wholesale' || o.price === 'both') && priceOf(p, 'wholesale_price')) price.push(`<span class="ws">${o.price === 'both' ? `<em>Wholesale</em> ` : ''}${priceOf(p, 'wholesale_price')}</span>`);
     return `<div class="card"><div class="ph">${p.image ? `<img src="${esc(UI.imgSrc(p.image))}" alt="">` : `<img class="ghost" src="${BRAND.mark}" alt="">`}
       ${o.stockBadge ? (p.qty > 0 ? '<span class="tag ok">In stock</span>' : '<span class="tag">On order</span>') : ''}</div>
-      <div class="cb"><div class="code">${codeOf(p)}</div><div class="nm"><div class="n1">${esc(n1)}</div>${n2 ? `<div class="n2" dir="auto">${esc(n2)}</div>` : ''}</div>
+      <div class="cb"><div class="code">${codeOf(p)}</div><div class="nm"><div class="n1${p.name_ar ? ' ar' : ''}" dir="auto">${esc(n1)}</div>${n2 ? `<div class="n2" dir="auto">${esc(n2)}</div>` : ''}</div>
       <div class="facts">${facts.map(f => f.startsWith('<span>') ? f : `<span>${f}</span>`).join('')}</div>
       ${price.length ? `<div class="price">${price.join('')}</div>` : ''}</div>${tools(o, p)}</div>`;
   }
 
   // One line of the price list
   function row(p, o, ar) {
-    const n1 = ar && p.name_ar ? p.name_ar : p.name, n2 = ar ? (p.name_ar ? p.name : '') : (p.name_ar || '');
+    const n1 = p.name_ar || p.name, n2 = p.name_ar ? p.name : '';
     const facts = [p.variants ? colorChips(p) : (p.color ? `${swatch(p.color)}${esc(p.color)}` : ''), S.dims(p) ? esc(S.dims(p)) : '', p.brand ? esc(p.brand) : ''].filter(Boolean);
     const pr = [];
     if ((o.price === 'retail' || o.price === 'both')) pr.push(`<td class="lp">${priceOf(p, 'price') || '—'}</td>`);
@@ -219,7 +219,7 @@ window.Catalog = (() => {
   .rows .cb{border:none;flex:1;min-width:0;padding:0 0 0 5mm;display:flex;flex-direction:row;align-items:center;gap:6mm}
   [dir=rtl] .rows .cb{padding:0 5mm 0 0}
   .rows .cb .code{flex:0 0 22mm}.rows .code small{color:#8A9097;font-weight:400}
-  .rows .cb .nm{flex:1;min-width:0}.rows .cb .n1{-webkit-line-clamp:2;margin:0;font-size:9.5pt}.rows .cb .n2{display:block;margin-top:.6mm;font-size:8pt}.rows .cb .facts:empty{display:none}
+  .rows .cb .nm{flex:1;min-width:0}.rows .nm{text-align:left}[dir=rtl] .rows .nm{text-align:right}.rows .n1.ar{font-size:11.5pt;font-weight:700}.rows .n2{color:#6B7580}.rows .cb .n1{-webkit-line-clamp:2;margin:0;font-size:9.5pt}.rows .cb .n2{display:block;margin-top:.6mm;font-size:8pt}.rows .cb .facts:empty{display:none}
   .rows .cb .facts{margin:0;flex:0 0 52mm;gap:1mm}
   .rows .cb .price{margin:0;flex:0 0 34mm;flex-direction:column;align-items:flex-end;gap:0}.rows .price b{font-size:11pt;font-weight:600}
   [dir=rtl] .rows .cb .price{align-items:flex-start}
