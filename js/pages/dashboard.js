@@ -35,7 +35,7 @@ Pages.dashboard = {
     const days = [], vals = [];
     for (let i = 29; i >= 0; i--) { const dd = S.localDate(new Date(Date.now() - i * 864e5)); days.push(UI.fdate(dd).slice(0, 6)); vals.push(DB.val("SELECT COALESCE(SUM(total),0) FROM sales WHERE date=? AND status='posted'", [dd])); }
     UI.lineChart(el.querySelector('#c30'), { labels: days, series: [{ name: 'Sales', color: '#257de0', values: vals }] });
-    const top = DB.all("SELECT si.name, SUM(si.qty*si.price) v FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.date>=? AND s.status='posted' GROUP BY si.product_id ORDER BY v DESC LIMIT 7", [mFrom]);
+    const top = DB.all("SELECT si.name, SUM(si.qty*si.price) v FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.date>=? AND s.status='posted' GROUP BY COALESCE(si.product_id, 'x:' || si.name) ORDER BY v DESC LIMIT 7", [mFrom]);
     el.querySelector('#top').innerHTML = UI.hbars(top.map(r => ({ label: r.name, value: r.v }))) || '<div class="empty">No sales yet this month</div>';
     if (showCost) {
       const ms = S.monthly(6);

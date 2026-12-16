@@ -11,6 +11,7 @@ Pages.pos = {
         <div class="prod-grid" id="grid"></div></div>
       <button class="btn primary cart-fab" id="cartFab"></button><div class="card cart"><div class="card-h"><button class="btn sm cart-back" id="cartBack">&larr;</button><h3>Current sale</h3><button class="btn ghost sm" id="clear">${icon('trash')} Clear cart</button></div>
         <div style="padding:12px 16px;border-bottom:1px solid var(--border)"><label class="field"><span>Customer</span><div style="display:flex;gap:6px"><select class="input" id="cust">${customers.map(c => `<option value="${c.id}" ${c.id === this.customer ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><button class="btn sm" id="newCust" title="New customer">${icon('plus')}</button></div></label></div>
+        <div style="padding:10px 16px 0"><button class="btn sm" id="custom" style="width:100%;justify-content:center">${icon('plus')} ${I18N.tr('Add service or item not in stock')}</button></div>
         <div class="cart-lines" id="lines"></div>
         <div class="cart-tot" id="tot"></div></div></div>`;
     const grid = el.querySelector('#grid');
@@ -21,8 +22,8 @@ Pages.pos = {
     };
     const drawCart = () => {
       const lines = el.querySelector('#lines');
-      lines.innerHTML = this.cart.length ? this.cart.map((l, i) => `<div class="cart-line"><div><div style="font-weight:600;font-size:13px">${esc(l.name)}</div><div class="small ${l.qty > l.stock ? '' : 'muted'}" style="${l.qty > l.stock ? 'color:var(--bad)' : ''}">${l.qty > l.stock ? '⚠ Only ' + qty(Math.max(l.stock, 0)) + ' in stock' : qty(l.stock) + ' in stock'}</div></div><div class="num" style="font-weight:600">${money(l.qty * l.price)}</div>
-        <div class="qty"><button class="qbtn" data-dec="${i}">−</button><input class="input" data-qty="${i}" value="${l.qty}"><button class="qbtn" data-inc="${i}">+</button><span class="small muted" style="margin:0 4px">×</span><input class="input price" data-price="${i}" value="${l.price}" ${S.can('costs') ? '' : 'readonly'} title="Unit price"></div><div style="text-align:end"><button class="btn ghost sm" data-rm="${i}">${icon('x')}</button></div></div>`).join('')
+      lines.innerHTML = this.cart.length ? this.cart.map((l, i) => `<div class="cart-line"><div><div style="font-weight:600;font-size:13px">${esc(l.name)}</div>${l.custom ? `<div class="small" style="color:var(--brand,#0B6FB8)">${I18N.tr('Service / not from stock')}</div>` : `<div class="small ${l.qty > l.stock ? '' : 'muted'}" style="${l.qty > l.stock ? 'color:var(--bad)' : ''}">${l.qty > l.stock ? '⚠ Only ' + qty(Math.max(l.stock, 0)) + ' in stock' : qty(l.stock) + ' in stock'}</div>`}</div><div class="num" style="font-weight:600">${money(l.qty * l.price)}</div>
+        <div class="qty"><button class="qbtn" data-dec="${i}">−</button><input class="input" data-qty="${i}" value="${l.qty}"><button class="qbtn" data-inc="${i}">+</button><span class="small muted" style="margin:0 4px">×</span><input class="input price" data-price="${i}" value="${l.price}" ${S.can('costs') || l.custom ? '' : 'readonly'} title="Unit price"></div><div style="text-align:end"><button class="btn ghost sm" data-rm="${i}">${icon('x')}</button></div></div>`).join('')
         : `<div class="empty">Click a product to add it.<br><span class="small">Tip: search, then press <span class="kbd">Enter</span> to add the first match.</span></div>`;
       const sub = S.r2(this.cart.reduce((s, l) => s + l.qty * l.price, 0)); const taxable = S.r2(sub - (+this.discount || 0)); const vat = S.vatOn() ? S.r2(taxable * S.setting('tax_rate') / 100) : 0; const total = S.r2(taxable + vat);
       el.querySelector('#tot').innerHTML = `<div class="row"><span class="muted">Subtotal</span><span class="num">${money(sub)}</span></div>
@@ -64,12 +65,31 @@ Pages.pos = {
       const t = e.target; if (t.dataset.qty) { const v = +t.value; if (v > 0) this.cart[t.dataset.qty].qty = v; } if (t.dataset.price) { const v = +t.value; if (v >= 0) this.cart[t.dataset.price].price = v; } drawCart();
     });
     el.querySelector('#clear').onclick = () => { this.cart = []; this.discount = 0; this.fromQuote = null; drawCart(); };
+    el.querySelector('#custom').onclick = () => this.customItem(drawCart);
     el.querySelector('#cust').onchange = e => this.customer = e.target.value;
     el.querySelector('#newCust').onclick = () => Pages.partners.edit({ type: 'customer' }, id => { this.customer = id; this.render(el); });
     if (this._key) document.removeEventListener('keydown', this._key);
     this._key = e => { if (!document.body.contains(qi)) return document.removeEventListener('keydown', self._key); if (e.key === 'F9' && self.cart.length) { e.preventDefault(); self.checkout(drawCart, drawGrid); } if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); qi.focus(); } };
     document.addEventListener('keydown', this._key);
     drawGrid(); drawCart(); if (!document.documentElement.classList.contains('touch')) qi.focus();
+  },
+  // A line that is not in Inventory (a service, delivery, installation, a special order…): no stock is taken or added back.
+  customItem(drawCart) {
+    const mgr = S.can('costs'); const T = I18N.tr;
+    UI.modal({ title: T('Add service or item not in stock'), body: `<p class="small muted">${T('This line goes on the sale or quotation only. It is not added to Inventory and no stock is taken.')}</p>
+      <label class="field"><span>${T('Description')}</span><input class="input" name="name" dir="auto" placeholder="${T('e.g. Installation, Delivery, Glass cut to size')}"></label>
+      <div class="grid g2"><label class="field"><span>${T('Quantity')}</span><input class="input" name="qty" value="1" inputmode="decimal"></label>
+      <label class="field"><span>${T('Unit price ($)')}</span><input class="input" name="price" inputmode="decimal" placeholder="0.00"></label></div>
+      ${mgr ? `<label class="field"><span>${T('Your cost ($), optional')}</span><input class="input" name="cost" inputmode="decimal" placeholder="0.00"></label><p class="small muted">${T('Used for profit in Reports. Leave empty if it has no cost.')}</p>` : ''}<div class="err-msg"></div>`,
+      onMount: ov => setTimeout(() => ov.querySelector('[name=name]').focus(), 50),
+      actions: [{ label: T('Cancel'), onClick: () => { } }, { label: T('Add to sale'), cls: 'primary', onClick: ov => {
+        const d = UI.formData(ov); const name = String(d.name || '').trim(); const q = +d.qty, p = +d.price, c = mgr ? +(d.cost || 0) : 0;
+        if (!name) throw new Error(T('Type a description.'));
+        if (!(q > 0)) throw new Error(T('Quantity must be more than 0.'));
+        if (!(p >= 0) || d.price === '') throw new Error(T('Enter the unit price.'));
+        if (!(c >= 0)) throw new Error(T('Cost must be zero or more.'));
+        this.cart.push({ product_id: null, custom: true, name, qty: S.r2(q), price: S.r2(p), cost: S.r2(c), stock: null }); drawCart();
+      } }] });
   },
   checkout(drawCart, drawGrid) {
     const { money, esc } = UI;
@@ -82,7 +102,7 @@ Pages.pos = {
       <label class="field"><span>Note (optional)</span><input class="input" name="notes" placeholder="e.g. delivery to site"></label><div class="err-msg"></div>`,
       actions: [{ label: 'Cancel', onClick: () => { } }, { label: 'Complete sale', cls: 'primary', onClick: ov => {
         const d = UI.formData(ov);
-        const id = S.createSale({ customer_id: this.customer, items: this.cart.map(l => ({ product_id: l.product_id, qty: l.qty, price: l.price })), discount: this.discount, paid: +d.paid, payment_method: d.method, notes: d.notes }, { allowNegative: true });
+        const id = S.createSale({ customer_id: this.customer, items: this.cart.map(l => ({ product_id: l.product_id, name: l.name, cost: l.cost, qty: l.qty, price: l.price })), discount: this.discount, paid: +d.paid, payment_method: d.method, notes: d.notes }, { allowNegative: true });
         if (this.fromQuote) { DB.run("UPDATE sales SET status='converted', notes=TRIM(COALESCE(notes,'') || ' Converted to ' || (SELECT number FROM sales WHERE id=?)), updated_at=? WHERE id=? AND status='quote'", [id, new Date().toISOString(), this.fromQuote]); S.audit('quote.convert', id); }
         this.cart = []; this.discount = 0; this.fromQuote = null; drawCart(); drawGrid();
         Pages.sales.showReceipt(id, true);
@@ -96,7 +116,7 @@ Pages.pos = {
       DB.tx(() => {
         DB.run('DELETE FROM sale_items WHERE sale_id=?', [open.id]);
         DB.run('UPDATE sales SET customer_id=?, subtotal=?, discount=?, tax=?, total=?, updated_at=? WHERE id=?', [this.customer, sub, this.discount || 0, tax, S.r2(taxable + tax), new Date().toISOString(), open.id]);
-        this.cart.forEach(l => DB.insert('sale_items', { sale_id: open.id, product_id: l.product_id, name: l.name, qty: l.qty, price: l.price, cost: 0 }));
+        this.cart.forEach(l => DB.insert('sale_items', { sale_id: open.id, product_id: l.product_id, name: l.name, qty: l.qty, price: l.price, cost: l.product_id ? 0 : (+l.cost || 0) }));
       });
       S.audit('quote.edit', open.number); UI.toast('Quotation updated', 'ok');
       this.cart = []; this.discount = 0; this.fromQuote = null; drawCart();
@@ -106,7 +126,7 @@ Pages.pos = {
     let id;
     DB.tx(() => {
       id = DB.insert('sales', { number, date: S.today(), customer_id: this.customer, subtotal: sub, discount: this.discount || 0, tax, total: S.r2(taxable + tax), paid: 0, status: 'quote', user_id: S.user.id });
-      this.cart.forEach(l => DB.insert('sale_items', { sale_id: id, product_id: l.product_id, name: l.name, qty: l.qty, price: l.price, cost: 0 }));
+      this.cart.forEach(l => DB.insert('sale_items', { sale_id: id, product_id: l.product_id, name: l.name, qty: l.qty, price: l.price, cost: l.product_id ? 0 : (+l.cost || 0) }));
     });
     S.audit('quote.create', number);
     this.cart = []; this.discount = 0; this.fromQuote = null; drawCart();

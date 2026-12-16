@@ -156,6 +156,7 @@ window.S = (function () {
     const paidAmt = r2(paid === undefined ? total : Math.min(+paid, total));
     if (paidAmt < total && (!customer_id || customer_id === walkInId())) throw new Error('Credit sales need a named customer (not walk-in).');
     if (!opts.allowNegative) for (const i of items) {
+      if (!i.product_id) continue;   // custom line: not in Inventory
       const p = DB.one('SELECT qty,name FROM products WHERE id=?', [i.product_id]);
       if (p.qty < i.qty - 1e-9) throw new Error(`Not enough stock for ${p.name} (available ${p.qty}).`);
     }
@@ -166,6 +167,11 @@ window.S = (function () {
       let costTotal = 0;
       saleId = DB.insert('sales', { number, date: d, customer_id: customer_id || walkInId(), subtotal, discount: r2(discount), tax, total, paid: paidAmt, payment_method, notes, user_id: currentUser && currentUser.id, created_at: opts.created_at });
       for (const i of items) {
+        if (!i.product_id) {   // custom line (service / not in Inventory): no stock move
+          const c = r2(+i.cost || 0); costTotal += c * i.qty;
+          DB.insert('sale_items', { sale_id: saleId, product_id: null, name: String(i.name || 'Item'), qty: i.qty, price: r2(i.price), cost: c });
+          continue;
+        }
         const p = DB.one('SELECT * FROM products WHERE id=?', [i.product_id]);
         costTotal += p.cost * i.qty;
         DB.insert('sale_items', { sale_id: saleId, product_id: p.id, name: p.name, qty: i.qty, price: r2(i.price), cost: p.cost });
@@ -182,7 +188,7 @@ window.S = (function () {
     const s = DB.one('SELECT * FROM sales WHERE id=?', [id]);
     if (!s || s.status !== 'posted') throw new Error('Invoice already cancelled.');
     DB.tx(() => {
-      for (const i of DB.all('SELECT * FROM sale_items WHERE sale_id=?', [id])) {
+      for (const i of DB.all('SELECT * FROM sale_items WHERE sale_id=? AND product_id IS NOT NULL', [id])) {
         DB.run('UPDATE products SET qty=qty+? WHERE id=?', [i.qty, i.product_id]);
         DB.insert('stock_moves', { date: today(), product_id: i.product_id, qty: i.qty, type: 'return', ref_id: id, ref_number: s.number, unit_cost: i.cost, note: 'Invoice cancelled', user_id: currentUser.id });
       }
@@ -224,8 +230,10 @@ window.S = (function () {
     const note = 'Returned ' + d + ': ' + pv.ret.map(r => `${r.q} × ${r.it.name}`).join(', ') + (giveBack ? ` (refunded $${giveBack.toFixed(2)})` : pv.excess > 0.005 ? ` ($${pv.excess.toFixed(2)} kept as credit)` : '');
     DB.tx(() => {
       for (const { it, q } of pv.ret) {
-        DB.run('UPDATE products SET qty=qty+? WHERE id=?', [q, it.product_id]);
-        DB.insert('stock_moves', { date: d, product_id: it.product_id, qty: q, type: 'return', ref_id: id, ref_number: s.number, unit_cost: it.cost, note: 'Returned from invoice', user_id: currentUser && currentUser.id });
+        if (it.product_id) {   // custom line: nothing goes back to stock
+          DB.run('UPDATE products SET qty=qty+? WHERE id=?', [q, it.product_id]);
+          DB.insert('stock_moves', { date: d, product_id: it.product_id, qty: q, type: 'return', ref_id: id, ref_number: s.number, unit_cost: it.cost, note: 'Returned from invoice', user_id: currentUser && currentUser.id });
+        }
         if (it.qty - q <= 1e-9 && !pv.all) DB.run('DELETE FROM sale_items WHERE id=?', [it.id]); else DB.run('UPDATE sale_items SET qty=? WHERE id=?', [r2(it.qty - q), it.id]);
       }
       if (giveBack) DB.insert('cash_entries', { date: d, direction: 'out', amount: giveBack, account, category: 'Refund', partner_id: s.customer_id, ref_id: id, ref_number: s.number, note: 'Refund for items returned on ' + s.number, user_id: currentUser && currentUser.id });
