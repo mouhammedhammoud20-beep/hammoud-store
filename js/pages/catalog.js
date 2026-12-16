@@ -11,7 +11,8 @@ window.Catalog = (() => {
     if (o.cats.length) { where.push(`COALESCE(p.category_id,'') IN (${o.cats.map(() => '?').join(',')})`); args.push(...o.cats); }
     if (o.inStock) where.push('p.qty>0');
     const ex = new Set(o.excl || []);
-    return DB.all(`SELECT p.*, COALESCE(c.name,'') category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where.join(' AND ')} ORDER BY category='', category, p.name`, args).filter(r => !ex.has(r.id));
+    return DB.all(`SELECT p.*, COALESCE(c.name,'') category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where.join(' AND ')} ORDER BY category='', category, p.name`, args).filter(r => !ex.has(r.id))
+      .map(r => { if (!r.name_ar && typeof ArabicNames !== 'undefined') { try { const a = ArabicNames.lookup(r); if (a) r.name_ar = a; } catch (e) {} } return r; });   // known Arabic names show even before sync brings them
   }
 
 
