@@ -230,8 +230,10 @@ window.Catalog = (() => {
   .ln .tools{position:static;display:inline-flex;margin-inline-start:3mm;vertical-align:middle}
   @media (hover:none){.tools button{opacity:.75}}
   @media print{.tools{display:none!important}}
+  .grid.rows{grid-template-columns:minmax(0,1fr)}.grid.rows.rl{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.rows .card,.grid.rows .cb,.grid.rows .cb>*,.grid.rows .nm{min-width:0}.grid.rows .n1,.grid.rows .n2,.grid.rows .facts{overflow-wrap:anywhere}.grid.rows .price{flex-shrink:0}
   .grid.rows.rl{grid-template-columns:repeat(2,1fr);grid-auto-rows:78mm;gap:3mm 7mm}.rl .card{align-items:flex-start}.rl .cb{flex-direction:column;align-items:stretch;gap:0;padding:0 0 0 4mm;justify-content:center}.rl .cb .code,.rl .cb .facts,.rl .cb .price{flex:0 0 auto}.rl .cb .price{align-items:flex-start;margin-top:2mm}.rl .cb .facts{margin-top:1.6mm}.rl .cb .n1{-webkit-line-clamp:2;flex:0 0 auto}.rl .tag{display:block}.rl .ph{flex:0 0 52mm;width:52mm;height:52mm;padding:4mm}
   .rl .n1{font-size:12pt}.rl .price b{font-size:15pt}
+  .grid.rows.rl{grid-template-columns:repeat(2,minmax(0,1fr))}
 `;
 
   // Quick editor for one catalog row: Arabic name and colours.
