@@ -347,6 +347,23 @@ window.S = (function () {
     const id = DB.insert('cash_entries', { date: e.date || today(), direction: e.direction, amount: r2(e.amount), account: e.account || 'cash', category: e.category, partner_id: e.partner_id || null, note: e.note || '', user_id: currentUser && currentUser.id });
     audit('cash.' + e.direction, `${e.category} ${e.amount}`); return id;
   }
+  // A cash book line typed by hand (a payment, an expense, money in) can be corrected or removed.
+  // Lines made by an invoice, a purchase or a refund are changed from that document instead.
+  function cashEditable(c) { return !!c && !c.ref_id && c.category !== 'Transfer'; }
+  function updateCash(id, e) {
+    const c = DB.one('SELECT * FROM cash_entries WHERE id=?', [id]);
+    if (!cashEditable(c)) throw new Error('This line comes from an invoice or a purchase. Change it there.');
+    if (!(+e.amount > 0)) throw new Error('Amount must be greater than zero.');
+    const n = { date: e.date || c.date, amount: r2(e.amount), account: e.account === 'bank' ? 'bank' : 'cash', note: e.note != null ? e.note : c.note };
+    DB.update('cash_entries', id, n);
+    audit('cash.edit', `${c.category} ${c.amount} → ${n.amount}${n.date !== c.date ? ' (' + c.date + ' → ' + n.date + ')' : ''}`);
+  }
+  function deleteCash(id) {
+    const c = DB.one('SELECT * FROM cash_entries WHERE id=?', [id]);
+    if (!cashEditable(c)) throw new Error('This line comes from an invoice or a purchase. Change it there.');
+    DB.run('DELETE FROM cash_entries WHERE id=?', [id]);
+    audit('cash.delete', `${c.category} ${c.amount} on ${c.date}`);
+  }
   function cashBalance(asOf, account) {
     let q = "SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) FROM cash_entries WHERE date<=?"; const p = [asOf || '9999'];
     if (account) { q += ' AND account=?'; p.push(account); }
@@ -470,6 +487,6 @@ window.S = (function () {
 
   return { DEFAULTS, r2, today, hashPassword, ROLES, can, login, logout, createUser, setPassword, audit, get user() { return currentUser; }, set user(u) { currentUser = u; },
     setting, setSetting, customFields, setCustomFields, dims, supplierId, vatOn, vatPayable, DEFAULTS, nextNumber, categoryId, saveProduct, adjustStock, savePartner, partnerBalance, walkInId,
-    createSale, cancelSale, cancelQuote, returnPreview, returnItems, saleDetail, createPurchase, cancelPurchase, editPurchase, deletePartner, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashBalance,
+    createSale, cancelSale, cancelQuote, returnPreview, returnItems, saleDetail, createPurchase, cancelPurchase, editPurchase, deletePartner, EXPENSE_CATS, INCOME_CATS, EQUITY_CATS, addCash, cashEditable, updateCash, deleteCash, cashBalance,
     pnl, receivables, payables, customerCredits, supplierAdvances, inventoryValue, localDate, balanceSheet, monthly, forecast, makeBackup, restoreBackup };
 })();

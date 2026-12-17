@@ -274,6 +274,13 @@ window.I18N = (function () {
  "Layout": "التنسيق",
  "10 products per page": "10 منتجات في الصفحة",
  "6 large products per page": "6 منتجات كبيرة في الصفحة",
+ "Correct a payment": "تصحيح دفعة",
+ "Tap the payment to correct or delete.": "اضغط على الدفعة لتصحيحها أو حذفها.",
+ "Ask a manager to change payments.": "اطلب من المدير تعديل الدفعات.",
+ "A transfer cannot be changed. Make a transfer the other way instead.": "لا يمكن تعديل التحويل. قم بتحويل معاكس بدلاً منه.",
+ "This line comes from an invoice or a purchase. Change it there.": "هذا السطر من فاتورة أو مشتريات. عدّله من هناك.",
+ "Deleted": "تم الحذف",
+
  "Show product photos": "إظهار صور المنتجات",
  "Olive": "زيتي",
  "Import photos": "استيراد الصور",
